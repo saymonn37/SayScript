@@ -130,9 +130,36 @@ pasek **„SayScript update available”** (i powiadomienie). Kliknij **Update�
 rozszerzenie. Panel otworzy się ponownie. Jeśli coś pójdzie nie tak, poprzednia wersja zostanie
 przywrócona automatycznie. Ręcznie sprawdzisz to w **Ustawieniach → Check for SayScript update**.
 
+**Masz starą wersję bez zielonego paska aktualizacji?** Trzeba ją raz podnieść ręcznie, potem
+już wszystko działa z panelu:
+
+- **Linux/macOS:** w terminalu wklej
+  `curl -fsSL https://raw.githubusercontent.com/saymonn37/SayScript/main/update.sh | bash`
+- **Windows:** pobierz z repozytorium pliki `update.ps1` i `Update-SayScript.bat` do jednego folderu
+  i kliknij dwukrotnie `Update-SayScript.bat`.
+
+Program sam znajdzie Twoją instalację, zaktualizuje ją **w tym samym miejscu** (skrypty i ustawienia
+zostają) i zrestartuje serwer. Na koniec w `chrome://extensions` kliknij raz ikonę odświeżenia przy
+SayScript.
+
 **Ręcznie:** pobierz nowy ZIP, rozpakuj go i uruchom kreator ponownie. Podmieni kod aplikacji w
 stałym katalogu, a **Twoje skrypty, port i zależności zostają**. W `chrome://extensions` kliknij
 ikonę odświeżenia przy SayScript.
+
+**Skrypty z prywatnego repozytorium (np. skrypty zespołu):**
+
+1. Na GitHubie: zdjęcie profilowe → **Settings** → **Developer settings** → **Personal access tokens** →
+   **Fine-grained tokens** → **Generate new token**.
+2. **Resource owner:** właściciel repozytorium (konto albo organizacja). **Repository access:**
+   *Only select repositories* i wybierz to jedno repozytorium.
+   **Permissions → Repository permissions → Contents: Read-only**. Ustaw datę wygaśnięcia.
+   Jeśli organizacja wymaga zatwierdzenia tokenu, poczekaj na admina.
+3. W SayScript: **Ustawienia → Script sources → + Add source**. Wpisz nazwę, repozytorium
+   (`właściciel/repo`) i wklej token, potem **Save & test**. Powinien pojawić się zielony znaczek ✓.
+4. Odtąd skrypty z tego repozytorium aktualizujesz przyciskiem **⇣** i **Update all**.
+   Przed wygaśnięciem tokenu SayScript Cię ostrzeże. Wtedy wygeneruj nowy i wklej go przez **Edit**.
+
+Token zostaje tylko w Twojej przeglądarce. Nie trafia do skryptów, kopii zapasowych ani na serwer.
 
 **Skrypty:** skrypty z polem `@downloadURL` (lub `@updateURL`) aktualizują się przyciskiem **⇣**
 pod listą skryptów, a potem **Update all**. Skrypt aktualizuje się tylko wtedy, gdy ma wyższą

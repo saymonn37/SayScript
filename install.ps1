@@ -90,7 +90,7 @@ if ($SameDir) {
     Remove-Item $cfgPath -Force -ErrorAction SilentlyContinue
     if ($cfgBak) { Set-Content -Path $cfgPath -Value $cfgBak.Trim() -Encoding ASCII }
     Copy-Item (Join-Path $Src 'server\src') (Join-Path $Server 'src') -Recurse -Force
-    foreach ($f in 'server\server.php','server\composer.json','server\composer.lock','install.ps1','Install-SayScript.bat','Uninstall-SayScript.bat','start.bat','README.md','INSTALL.pl.md','LICENSE') {
+    foreach ($f in 'server\server.php','server\composer.json','server\composer.lock','install.ps1','Install-SayScript.bat','Uninstall-SayScript.bat','update.ps1','Update-SayScript.bat','start.bat','README.md','INSTALL.pl.md','LICENSE') {
         $from = Join-Path $Src $f
         if (Test-Path $from) { Copy-Item $from (Join-Path $Root $f) -Force }
     }

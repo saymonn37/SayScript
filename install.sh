@@ -107,7 +107,7 @@ else
   rm -f "$APP/extension/server-config.json"
   if [[ -n "$CFG_BAK" ]]; then printf '%s\n' "$CFG_BAK" > "$CONFIG_JSON"; fi
   cp -a "$SRC/server/src" "$SRC/server/server.php" "$SRC/server/composer.json" "$SRC/server/composer.lock" "$APP/server/"
-  for f in install.sh start.sh README.md INSTALL.pl.md LICENSE; do
+  for f in install.sh start.sh update.sh README.md INSTALL.pl.md LICENSE; do
     if [[ -f "$SRC/$f" ]]; then cp -a "$SRC/$f" "$APP/$f"; fi
   done
   # zapamiętaj zainstalowaną wersję (commit) — z niej korzysta aktualizacja w aplikacji

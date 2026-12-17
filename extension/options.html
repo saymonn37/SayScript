@@ -39,9 +39,10 @@
         <button id="new-btn" class="btn btn--ghost" title="New script">+ New</button>
       </div>
 
-      <div id="scripts-update-bar" class="update-bar" hidden>
+      <div id="scripts-update-bar" class="update-bar update-bar--wrap" hidden>
         <span id="scripts-update-text" class="update-text"></span>
         <button id="scripts-update-all" class="btn btn--primary btn--sm" type="button">Update all</button>
+        <div id="scripts-update-sources" class="update-sources" hidden></div>
       </div>
 
       <ul id="script-list" class="script-list"></ul>
@@ -180,6 +181,25 @@
           <label class="setting-inline">every
             <input id="update-interval" class="setting-input setting-input--tiny" type="number" min="1" max="168" step="1" value="6"> h
           </label>
+        </div>
+      </section>
+
+      <section class="setting">
+        <label class="setting-label">Script sources (private repositories)</label>
+        <p class="setting-hint">Scripts whose <code>@downloadURL</code> / <code>@updateURL</code> points into one of these GitHub repositories are downloaded with its token. Create a <strong>fine-grained personal access token</strong> limited to that one repository, with <strong>Contents: Read-only</strong> and an expiry date. Tokens stay in this browser profile only — never in scripts, backups or the server folder.</p>
+        <ul id="sources-list" class="sources-list"></ul>
+        <div id="source-form" class="source-form" hidden>
+          <input id="source-name" class="setting-input" type="text" placeholder="Name, e.g. Team scripts" autocomplete="off">
+          <input id="source-repo" class="setting-input setting-input--mono" type="text" placeholder="owner/repo" autocomplete="off" spellcheck="false">
+          <input id="source-token" class="setting-input setting-input--mono" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+          <p id="source-form-hint" class="setting-hint"></p>
+          <div class="setting-actions">
+            <button id="source-cancel" class="btn btn--ghost" type="button">Cancel</button>
+            <button id="source-save" class="btn btn--primary" type="button">Save &amp; test</button>
+          </div>
+        </div>
+        <div class="setting-actions">
+          <button id="source-add" class="btn btn--ghost" type="button">+ Add source</button>
         </div>
       </section>
 

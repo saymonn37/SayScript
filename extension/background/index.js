@@ -10,6 +10,7 @@
  *   - ws-client     — WebSocket to the PHP server
  *   - script-updates — @updateURL/@downloadURL checks + installs
  *   - app-update    — self-update of SayScript (server + extension)
+ *   - sources       — tokens for scripts in private GitHub repositories
  *
  * This file owns the message routers, the dashboard/popup control API, the tab
  * badge listeners, and boot.
@@ -26,6 +27,7 @@ import {
   checkAppUpdate, applyAppUpdate, getAppStatus, getUpdateSettings, setUpdateSettings,
   finishAppUpdateReload,
 } from './app-update.js';
+import { listSources, saveSource, deleteSource, testSource, expiringSources } from './sources.js';
 
 /* -------------------------- message routers ------------------------------ */
 
@@ -94,7 +96,22 @@ async function handleControl(msg) {
         app: await getAppStatus(),
         scripts: await loadScriptUpdates(),
         settings: await getUpdateSettings(),
+        sources: await listSources(),
       };
+    case 'sources_list':
+      return listSources();
+    case 'sources_save': {
+      const id = await saveSource(msg.source || {});
+      // Validate a new/changed token straight away (also records its expiry).
+      if (msg.source && typeof msg.source.token === 'string' && msg.source.token.trim()) await testSource(id);
+      return { id, sources: await listSources() };
+    }
+    case 'sources_delete':
+      await deleteSource(msg.id);
+      return listSources();
+    case 'sources_test':
+      await testSource(msg.id);
+      return listSources();
     case 'updates_set_settings': {
       const settings = await setUpdateSettings(msg.settings);
       await scheduleUpdateAlarm();
@@ -172,6 +189,18 @@ async function runAutoChecks() {
             : `${r.available.length} scripts can be updated. Open the dashboard → Update all.`);
     }
     notified.scripts = keys;
+  }
+
+  // Tokens about to expire: one notification per source and expiry date.
+  notified.expiry = notified.expiry || [];
+  for (const src of await expiringSources()) {
+    const k = `${src.id}@${src.expiresAt}`;
+    if (notified.expiry.includes(k)) continue;
+    const days = Math.ceil((src.expiresAt - Date.now()) / 864e5);
+    notify('sayscript-token-' + src.id, 'Script source token expiring',
+      `${src.name}: ${days > 0 ? `the token expires in ${days} day(s)` : 'the token has expired'}. ` +
+      'Create a new one and paste it in Settings → Script sources.');
+    notified.expiry.push(k);
   }
   await chrome.storage.local.set({ ms_update_notified: notified });
 }

@@ -36,6 +36,7 @@ final class AppUpdater
         'server/server.php', 'server/composer.json', 'server/composer.lock',
         'install.sh', 'install.ps1', 'start.sh', 'start.bat',
         'Install-SayScript.bat', 'Uninstall-SayScript.bat',
+        'update.sh', 'update.ps1', 'Update-SayScript.bat',
         'README.md', 'INSTALL.pl.md', 'LICENSE',
     ];
 

@@ -200,6 +200,27 @@ Same rules as Tampermonkey:
 - Settings → **Automatic update checks** runs the check in the background
   (default every 6 hours) and shows a desktop notification.
 
+### Scripts from a private GitHub repository
+
+Keep a team's scripts in a private repo and point their `@downloadURL` at it, e.g.
+`https://raw.githubusercontent.com/<owner>/<repo>/main/my-script.user.js`. Then in
+Settings → **Script sources** add the repository (`owner/repo`) with a token:
+
+- **Token:** GitHub → Settings → Developer settings → *Fine-grained tokens* →
+  *Generate new token*. Resource owner: the account or organization that owns the
+  repo. *Only select repositories* → that repo. *Repository permissions →
+  Contents: Read-only*. Set an expiry date. (Organizations may require an admin to
+  approve fine-grained tokens.)
+- Any script whose URL points into that repository (`raw.githubusercontent.com`,
+  `github.com/…/raw|blob/…` or the contents API) is downloaded through the GitHub
+  API with the token. That is uncached, so a fresh push shows up immediately.
+- **Test** checks access and shows the token's expiry date. SayScript warns (and
+  notifies) 14 days before it expires.
+- With several sources, the update bar offers **Update N from <source>** per source.
+- The token is stored only in this browser profile (`chrome.storage.local`). It is
+  never written to scripts, backups or the server folder, never exposed to
+  userscripts, and the dashboard only ever sees its last 4 characters.
+
 ### SayScript itself
 
 When the update source (Settings → **Update source**, `owner/repo` + branch;
@@ -213,6 +234,19 @@ available** bar appears (plus a notification). **Update & restart**:
    exits with code 75 and the service manager (systemd / launchd / the Windows
    launcher / `start.sh` / `start.bat`) starts the new version;
 3. the extension reloads itself from the updated files and re-opens the dashboard.
+
+**Installs older than the updater** (no green bar ever appears): run the one-time
+bootstrap updater once. It finds the existing install, updates it **in place**
+(same folder, so the extension keeps its ID, scripts and settings), and restarts the
+server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/saymonn37/SayScript/main/update.sh | bash
+```
+
+On Windows, download `update.ps1` + `Update-SayScript.bat` from the repository into
+one folder and double-click `Update-SayScript.bat`. Then reload SayScript once in
+`chrome://extensions`. From then on updates come from the dashboard.
 
 The replaced version is kept in `.update/previous/`. A **git checkout** (e.g.
 `install.sh --in-place`) updates with `git pull --ff-only` instead and refuses

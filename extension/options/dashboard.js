@@ -62,7 +62,10 @@ const els = {
   // updates
   checkUpdatesBtn: $('check-updates-btn'),
   scriptsUpdateBar: $('scripts-update-bar'), scriptsUpdateText: $('scripts-update-text'),
-  scriptsUpdateAll: $('scripts-update-all'),
+  scriptsUpdateAll: $('scripts-update-all'), scriptsUpdateSources: $('scripts-update-sources'),
+  sourcesList: $('sources-list'), sourceForm: $('source-form'), sourceName: $('source-name'),
+  sourceRepo: $('source-repo'), sourceToken: $('source-token'), sourceFormHint: $('source-form-hint'),
+  sourceCancel: $('source-cancel'), sourceSave: $('source-save'), sourceAdd: $('source-add'),
   appUpdateBar: $('app-update-bar'), appUpdateText: $('app-update-text'), appUpdateOpen: $('app-update-open'),
   appUpdateDialog: $('app-update-dialog'), appUpdateSummary: $('app-update-summary'),
   appUpdateCommits: $('app-update-commits'), appUpdateNote: $('app-update-note'),
@@ -1310,7 +1313,8 @@ if (typeof ResizeObserver !== 'undefined') {
  * background/app-update.js); this page only shows state and sends commands.
  * ========================================================================= */
 
-let updState = { app: null, scripts: {}, settings: {} };
+let updState = { app: null, scripts: {}, settings: {}, sources: [] };
+let editingSourceId = null;     // source being edited in the settings form (null = new)
 
 async function ctl(action, extra = {}) {
   const res = await chrome.runtime.sendMessage({ __ms_control: true, action, ...extra });
@@ -1336,6 +1340,11 @@ async function loadUpdateState() {
   try { updState = await ctl('updates_get_state'); } catch { /* background asleep */ }
   updState.scripts = updState.scripts || {};
   updState.settings = updState.settings || {};
+  updState.sources = updState.sources || [];
+}
+
+function sourceById(id) {
+  return (updState.sources || []).find((x) => x.id === id) || null;
 }
 
 function availableUpdates() {
@@ -1343,10 +1352,39 @@ function availableUpdates() {
     updState.scripts[fn].status === 'available' && scripts.has(fn));
 }
 
+/** Available updates grouped by source id ('' = public URL). */
+function updatesBySource() {
+  const groups = new Map();
+  for (const fn of availableUpdates()) {
+    const key = updState.scripts[fn].source || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(fn);
+  }
+  return groups;
+}
+
 function renderScriptsUpdateBar() {
   const list = availableUpdates();
+  const groups = updatesBySource();
   els.scriptsUpdateBar.hidden = list.length === 0;
-  els.scriptsUpdateText.textContent = plural(list.length, 'script update') + ' available';
+  const only = groups.size === 1 ? [...groups.keys()][0] : null;
+  const onlySrc = only ? sourceById(only) : null;
+  els.scriptsUpdateText.textContent = plural(list.length, 'script update') + ' available' +
+    (onlySrc ? ' from ' + onlySrc.name : '');
+  els.scriptsUpdateAll.title = onlySrc ? 'Update all scripts from ' + onlySrc.name : 'Update all scripts';
+  // Several sources: one extra button per source ("Update 3 from Team scripts").
+  els.scriptsUpdateSources.innerHTML = '';
+  els.scriptsUpdateSources.hidden = groups.size < 2;
+  if (groups.size < 2) return;
+  for (const [key, fns] of groups) {
+    const src = sourceById(key);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn--ghost btn--sm';
+    b.textContent = `Update ${fns.length} from ${src ? src.name : 'other URLs'}`;
+    b.addEventListener('click', () => updateScripts(fns));
+    els.scriptsUpdateSources.appendChild(b);
+  }
 }
 
 function renderAppUpdate() {
@@ -1387,6 +1425,7 @@ function renderUpdateSettings() {
 function setToggle(btn, on) { btn.classList.toggle('is-on', !!on); }
 
 function renderUpdates() {
+  renderSources();
   renderScriptsUpdateBar();
   renderAppUpdate();
   renderUpdateSettings();
@@ -1407,7 +1446,7 @@ async function checkScriptsForUpdates(filenames) {
   try {
     const r = await ctl('scripts_update_check', filenames ? { filenames } : {});
     updState.scripts = r.entries || {};
-    renderList(); renderScriptsUpdateBar();
+    renderList(); renderScriptsUpdateBar(); renderSources();
     if (current) renderMeta(scripts.get(current) || {});
     const avail = filenames ? r.available.filter((f) => filenames.includes(f)) : r.available;
     const errs = filenames ? r.errors.filter((f) => filenames.includes(f)) : r.errors;
@@ -1447,7 +1486,7 @@ async function updateScripts(filenames) {
       }
     }
     await loadUpdateState();
-    renderList(); renderScriptsUpdateBar();
+    renderList(); renderScriptsUpdateBar(); renderSources();
     if (current && scripts.has(current)) renderMeta(scripts.get(current));
     const parts = [];
     if (r.updated.length) parts.push(plural(r.updated.length, 'script') + ' updated');
@@ -1529,6 +1568,117 @@ async function runAppUpdate() {
   }
 }
 
+/* ---- script sources (private repositories) ---- */
+
+function fmtDays(ms) {
+  const days = Math.ceil((ms - Date.now()) / 864e5);
+  return days > 0 ? `${days} day${days === 1 ? '' : 's'}` : null;
+}
+
+function renderSources() {
+  els.sourcesList.innerHTML = '';
+  for (const src of updState.sources || []) {
+    const li = document.createElement('li');
+    li.className = 'source-item';
+
+    const head = document.createElement('div');
+    head.className = 'source-head';
+    const name = document.createElement('span'); name.className = 'source-name'; name.textContent = src.name;
+    const repo = document.createElement('span'); repo.className = 'source-repo'; repo.textContent = src.repo;
+    head.append(name, repo);
+
+    const status = document.createElement('div');
+    status.className = 'source-status';
+    const add = (text, cls) => {
+      const sp = document.createElement('span');
+      if (cls) sp.className = cls;
+      sp.textContent = text;
+      if (status.childNodes.length) status.append(' · ');
+      status.append(sp);
+    };
+    if (!src.hasToken) add('no token', 'bad');
+    else add('token ' + (src.tokenHint || 'set'));
+    if (src.hasToken && src.expiresAt) {
+      const left = fmtDays(src.expiresAt);
+      const soon = src.expiresAt - Date.now() < 14 * 864e5;
+      add(left ? `expires in ${left}` : 'token expired', !left ? 'bad' : soon ? 'warn' : null);
+    } else if (src.hasToken && src.lastTest && src.lastTest.ok) {
+      add('no expiry date');
+    }
+    if (src.lastTest) add((src.lastTest.ok ? '✓ ' : '✗ ') + src.lastTest.message, src.lastTest.ok ? 'ok' : 'bad');
+
+    const actions = document.createElement('div');
+    actions.className = 'source-actions';
+    const btn = (label, fn, cls = 'btn btn--ghost btn--sm') => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = cls; b.textContent = label;
+      b.addEventListener('click', fn);
+      actions.appendChild(b);
+      return b;
+    };
+    const pending = (updatesBySource().get(src.id) || []);
+    if (pending.length) btn(`Update ${pending.length} script${pending.length === 1 ? '' : 's'}`, () => updateScripts(pending), 'btn btn--primary btn--sm');
+    btn('Test', async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Testing…';
+      try { updState.sources = await ctl('sources_test', { id: src.id }); renderSources(); }
+      catch (err) { flashStatus(err.message, '#f85149'); e.target.disabled = false; e.target.textContent = 'Test'; }
+    });
+    btn('Edit', () => openSourceForm(src));
+    const removeHtml = 'Remove';
+    const rm = btn(removeHtml, () => armButton(rm, removeHtml, async () => {
+      try { updState.sources = await ctl('sources_delete', { id: src.id }); renderSources(); flashStatus('source removed', '#58a6ff'); }
+      catch (err) { flashStatus(err.message, '#f85149'); }
+    }, 'Remove?'), 'btn btn--danger btn--sm');
+
+    li.append(head, status, actions);
+    els.sourcesList.appendChild(li);
+  }
+}
+
+function openSourceForm(src) {
+  editingSourceId = src ? src.id : null;
+  els.sourceName.value = src ? src.name : '';
+  els.sourceRepo.value = src ? src.repo : '';
+  els.sourceToken.value = '';
+  els.sourceToken.placeholder = src && src.hasToken ? 'leave empty to keep the current token' : 'github_pat_…';
+  els.sourceFormHint.textContent = src ? '' :
+    'Repository = the part after github.com/, e.g. my-org/team-userscripts. Any script whose URL points into it uses this token.';
+  els.sourceForm.hidden = false;
+  els.sourceAdd.hidden = true;
+  (src ? els.sourceToken : els.sourceName).focus();
+}
+
+function closeSourceForm() {
+  els.sourceForm.hidden = true;
+  els.sourceAdd.hidden = false;
+  els.sourceToken.value = '';
+  editingSourceId = null;
+}
+
+async function saveSourceForm() {
+  const token = els.sourceToken.value.trim();
+  const source = { id: editingSourceId || undefined, name: els.sourceName.value, repo: els.sourceRepo.value };
+  if (token) source.token = token;
+  els.sourceSave.disabled = true;
+  try {
+    const r = await ctl('sources_save', { source });
+    updState.sources = r.sources;
+    closeSourceForm();
+    renderSources();
+    const saved = sourceById(r.id);
+    if (saved && saved.lastTest && !saved.lastTest.ok) flashStatus(`saved, but the test failed: ${saved.lastTest.message}`, '#f85149');
+    else flashStatus('source saved', '#3fb950');
+  } catch (e) {
+    els.sourceFormHint.textContent = e.message;
+  } finally {
+    els.sourceSave.disabled = false;
+  }
+}
+
+async function refreshSources() {
+  try { updState.sources = await ctl('sources_list'); renderSources(); renderScriptsUpdateBar(); } catch { /* ignore */ }
+}
+
 /* ---- settings ---- */
 
 async function saveUpdateSettings(patch) {
@@ -1558,12 +1708,18 @@ function initUpdates() {
   els.autoScriptsBtn.addEventListener('click', () => saveUpdateSettings({ autoScripts: !els.autoScriptsBtn.classList.contains('is-on') }));
   els.updateInterval.addEventListener('change', () => saveUpdateSettings({ intervalHours: els.updateInterval.value }));
 
+  els.sourceAdd.addEventListener('click', () => openSourceForm(null));
+  els.sourceCancel.addEventListener('click', closeSourceForm);
+  els.sourceSave.addEventListener('click', saveSourceForm);
+  els.sourceToken.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSourceForm(); });
+  els.settingsBtn.addEventListener('click', refreshSources);  // expiry dates change in the background
+
   // The background worker (periodic checks, other tabs) updates storage — follow it.
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.ms_script_updates) {
       updState.scripts = changes.ms_script_updates.newValue || {};
-      renderList(); renderScriptsUpdateBar();
+      renderList(); renderScriptsUpdateBar(); renderSources();
       if (current && scripts.has(current)) renderMeta(scripts.get(current));
     }
     if (changes.ms_app_update) {

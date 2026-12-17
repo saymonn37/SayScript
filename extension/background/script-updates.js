@@ -13,14 +13,19 @@
  * If the file no longer matches it, the script was edited locally and is not
  * overwritten unless the caller forces it.
  *
+ * Private repositories: downloads that point into a configured source (see
+ * sources.js) are authenticated with that source's token.
+ *
  * State (chrome.storage.local, key ms_script_updates):
  *   { [filename]: { status: 'available'|'current'|'error', remoteVersion,
- *                   checkedAt, updatedAt, error, installedHash, modified, url } }
+ *                   checkedAt, updatedAt, error, installedHash, modified, url,
+ *                   source (source id or null) } }
  */
 
 import { state } from './store.js';
 import { request, waitForConnection } from './ws-client.js';
 import { parseMeta, compareVersions, sha256 } from './userscript-meta.js';
+import { fetchScriptText, sourceForUrl } from './sources.js';
 
 const KEY = 'ms_script_updates';
 const CONCURRENCY = 4;
@@ -54,9 +59,7 @@ async function saveScriptUpdates(map) {
 }
 
 async function fetchText(url) {
-  const res = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'follow' });
-  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
-  return res.text();
+  return (await fetchScriptText(url)).text;
 }
 
 async function runPool(items, limit, fn) {
@@ -76,6 +79,8 @@ async function checkOne(s, map) {
   const urls = updateUrlsFor(s);
   if (!urls) { delete map[s.filename]; prefetched.delete(s.filename); return; }
   const entry = { ...(map[s.filename] || {}), checkedAt: Date.now(), url: urls.install, error: null };
+  const match = await sourceForUrl(urls.install);
+  entry.source = match ? match.src.id : null;
   try {
     const text = await fetchText(urls.check);
     const meta = parseMeta(text);
