@@ -94,6 +94,16 @@ if ($SameDir) {
         $from = Join-Path $Src $f
         if (Test-Path $from) { Copy-Item $from (Join-Path $Root $f) -Force }
     }
+    # zapamietaj zainstalowana wersje (commit) - z niej korzysta aktualizacja w aplikacji
+    $build = Join-Path $Root '.sayscript-build.json'
+    $sha = $null
+    if ((Test-Path (Join-Path $Src '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+        try { $sha = (& git -C $Src rev-parse HEAD 2>$null | Out-String).Trim() } catch {}
+    }
+    if ($sha -match '^[0-9a-f]{40}$') {
+        $json = '{"commit": "' + $sha + '", "installed_at": "' + (Get-Date -Format s) + '", "source": "installer"}'
+        Set-Content -Path $build -Value $json -Encoding ASCII
+    } else { Remove-Item $build -Force -ErrorAction SilentlyContinue }   # wersja nieznana
     # skopiuj skrypty uzytkownika z pobranego folderu, jesli instalacja jest jeszcze pusta (oryginaly zostaja)
     $have = @(Get-ChildItem $Scripts -Filter *.user.js -ErrorAction SilentlyContinue | Where-Object Name -ne 'example.user.js')
     $srcScripts = Join-Path $Src 'scripts'

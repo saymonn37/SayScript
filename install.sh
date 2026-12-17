@@ -110,6 +110,13 @@ else
   for f in install.sh start.sh README.md INSTALL.pl.md LICENSE; do
     if [[ -f "$SRC/$f" ]]; then cp -a "$SRC/$f" "$APP/$f"; fi
   done
+  # zapamiętaj zainstalowaną wersję (commit) — z niej korzysta aktualizacja w aplikacji
+  if SRC_SHA="$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" && [[ "$SRC_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '{\n    "commit": "%s",\n    "installed_at": "%s",\n    "source": "installer"\n}\n' \
+      "$SRC_SHA" "$(date +%Y-%m-%dT%H:%M:%S%z)" > "$APP/.sayscript-build.json"
+  else
+    rm -f "$APP/.sayscript-build.json"   # wersja nieznana — aktualizacja zaproponuje najnowszą
+  fi
   mkdir -p "$APP/scripts"
   # przenieś (skopiuj) skrypty użytkownika z pobranego folderu, jeśli instalacja jest jeszcze pusta
   HAVE_USER="$(find "$APP/scripts" -maxdepth 1 -name '*.user.js' ! -name example.user.js 2>/dev/null | head -1 || true)"

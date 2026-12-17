@@ -29,9 +29,19 @@
         </div>
       </header>
 
+      <div id="app-update-bar" class="update-bar update-bar--app" hidden>
+        <span id="app-update-text" class="update-text">SayScript update available</span>
+        <button id="app-update-open" class="btn btn--primary btn--sm" type="button">Update…</button>
+      </div>
+
       <div class="side-tools">
         <input id="filter" type="search" placeholder="Filter scripts…" autocomplete="off">
         <button id="new-btn" class="btn btn--ghost" title="New script">+ New</button>
+      </div>
+
+      <div id="scripts-update-bar" class="update-bar" hidden>
+        <span id="scripts-update-text" class="update-text"></span>
+        <button id="scripts-update-all" class="btn btn--primary btn--sm" type="button">Update all</button>
       </div>
 
       <ul id="script-list" class="script-list"></ul>
@@ -39,6 +49,9 @@
       <footer class="side-foot">
         <span id="count">0 scripts</span>
         <div class="foot-actions">
+          <button id="check-updates-btn" class="btn btn--ghost" title="Check all scripts for updates (@updateURL / @downloadURL)" aria-label="Check scripts for updates">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          </button>
           <button id="resync-btn" class="btn btn--ghost" title="Re-inject all scripts">↻</button>
         </div>
       </footer>
@@ -68,6 +81,7 @@
             <div id="file-ops-menu" class="menu" role="menu" hidden>
               <button type="button" role="menuitem" data-op="open-folder">Open in folder</button>
               <button type="button" role="menuitem" data-op="copy-path">Copy path to script file</button>
+              <button type="button" role="menuitem" data-op="check-update">Check for update</button>
             </div>
           </div>
           <button id="history-btn" class="btn btn--ghost" title="View version history" hidden>
@@ -137,6 +151,39 @@
       </section>
 
       <section class="setting">
+        <label class="setting-label">SayScript updates</label>
+        <p class="setting-hint" id="app-version-info">Installed version: checking…</p>
+        <div class="setting-actions">
+          <button id="app-check-btn" class="btn btn--ghost" type="button">Check for SayScript update</button>
+        </div>
+      </section>
+
+      <section class="setting">
+        <label class="setting-label" for="app-source-repo">Update source</label>
+        <p class="setting-hint">GitHub repository (<code>owner/repo</code>) and branch SayScript updates itself from. Leave empty for the official repository.</p>
+        <div class="setting-row">
+          <input id="app-source-repo" class="setting-input" type="text" placeholder="owner/repo" autocomplete="off" spellcheck="false">
+          <input id="app-source-branch" class="setting-input setting-input--branch" type="text" placeholder="main" autocomplete="off" spellcheck="false">
+        </div>
+      </section>
+
+      <section class="setting">
+        <label class="setting-label">Automatic update checks</label>
+        <p class="setting-hint">Check in the background every few hours and show a notification. Scripts update from their <code>@updateURL</code> / <code>@downloadURL</code> when the remote <code>@version</code> is higher.</p>
+        <div class="setting-actions">
+          <button id="auto-app-btn" class="btn btn--toggle" type="button" title="Check for SayScript updates automatically">
+            <span class="tdot"></span><span class="tlabel">SayScript</span>
+          </button>
+          <button id="auto-scripts-btn" class="btn btn--toggle" type="button" title="Check userscripts for updates automatically">
+            <span class="tdot"></span><span class="tlabel">Scripts</span>
+          </button>
+          <label class="setting-inline">every
+            <input id="update-interval" class="setting-input setting-input--tiny" type="number" min="1" max="168" step="1" value="6"> h
+          </label>
+        </div>
+      </section>
+
+      <section class="setting">
         <label class="setting-label">Backup</label>
         <p class="setting-hint">Import or export all scripts as a Tampermonkey-compatible <code>.zip</code> (includes your default author).</p>
         <div class="setting-actions">
@@ -170,6 +217,21 @@
       <menu>
         <button id="confirm-cancel" class="btn btn--ghost">Cancel</button>
         <button id="confirm-ok" class="btn btn--primary">Confirm</button>
+      </menu>
+    </div>
+  </dialog>
+
+  <!-- SayScript self-update ----------------------------------------- -->
+  <dialog id="app-update-dialog" class="app-update-dialog">
+    <div class="dialog-form">
+      <h3>Update SayScript</h3>
+      <p id="app-update-summary" class="hint"></p>
+      <ul id="app-update-commits" class="commit-list"></ul>
+      <p id="app-update-note" class="hint"></p>
+      <p id="app-update-error" class="update-error" hidden></p>
+      <menu>
+        <button id="app-update-cancel" class="btn btn--ghost" type="button">Later</button>
+        <button id="app-update-go" class="btn btn--primary" type="button">Update &amp; restart</button>
       </menu>
     </div>
   </dialog>

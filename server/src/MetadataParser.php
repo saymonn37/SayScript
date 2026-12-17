@@ -15,7 +15,8 @@ final class MetadataParser
      * @return array{
      *   name: ?string, namespace: ?string, version: ?string, description: ?string,
      *   icon: ?string, matches: string[], includes: string[], excludes: string[],
-     *   run_at: string, requires: string[], grants: string[]
+     *   run_at: string, requires: string[], grants: string[],
+     *   update_url: ?string, download_url: ?string
      * }
      */
     public static function parse(string $code): array
@@ -24,6 +25,7 @@ final class MetadataParser
             'name' => null, 'namespace' => null, 'version' => null, 'description' => null,
             'icon' => null, 'matches' => [], 'includes' => [], 'excludes' => [],
             'run_at' => 'document-idle', 'requires' => [], 'grants' => [],
+            'update_url' => null, 'download_url' => null,
         ];
 
         if (!preg_match('#==UserScript==(.*?)==/UserScript==#s', $code, $m)) {
@@ -50,6 +52,9 @@ final class MetadataParser
                 case 'run-at':      $meta['run_at']     = $val; break;
                 case 'require':     $meta['requires'][] = $val; break;
                 case 'grant':       $meta['grants'][]   = $val; break;
+                case 'updateurl':   $meta['update_url']   ??= $val; break;
+                case 'downloadurl':
+                case 'installurl':  $meta['download_url'] ??= $val; break;
             }
         }
         return $meta;

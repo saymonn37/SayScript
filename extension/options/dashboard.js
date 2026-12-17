@@ -59,6 +59,17 @@ const els = {
   importDialog: $('import-dialog'), importTitle: $('import-title'),
   importStatus: $('import-status'), importClose: $('import-close'),
   importProgress: $('import-progress'), importBar: $('import-bar'), importErrors: $('import-errors'),
+  // updates
+  checkUpdatesBtn: $('check-updates-btn'),
+  scriptsUpdateBar: $('scripts-update-bar'), scriptsUpdateText: $('scripts-update-text'),
+  scriptsUpdateAll: $('scripts-update-all'),
+  appUpdateBar: $('app-update-bar'), appUpdateText: $('app-update-text'), appUpdateOpen: $('app-update-open'),
+  appUpdateDialog: $('app-update-dialog'), appUpdateSummary: $('app-update-summary'),
+  appUpdateCommits: $('app-update-commits'), appUpdateNote: $('app-update-note'),
+  appUpdateError: $('app-update-error'), appUpdateCancel: $('app-update-cancel'), appUpdateGo: $('app-update-go'),
+  appVersionInfo: $('app-version-info'), appCheckBtn: $('app-check-btn'),
+  appSourceRepo: $('app-source-repo'), appSourceBranch: $('app-source-branch'),
+  autoAppBtn: $('auto-app-btn'), autoScriptsBtn: $('auto-scripts-btn'), updateInterval: $('update-interval'),
 };
 
 /* ---------------- state ---------------- */
@@ -384,7 +395,23 @@ function listItem(s) {
     setEnabled(s.filename, !(enabledMap[s.filename] !== false));
   });
 
-  li.append(icon, text, dot);
+  const upd = updateEntry(s.filename);
+  if (upd && (upd.status === 'available' || upd.status === 'error')) {
+    const pill = document.createElement('span');
+    if (upd.status === 'error') {
+      pill.className = 'si-upd si-upd--err';
+      pill.textContent = '!';
+      pill.title = 'Update check failed: ' + (upd.error || 'unknown error');
+    } else {
+      pill.className = 'si-upd' + (upd.modified ? ' si-upd--mod' : '');
+      pill.textContent = 'v' + upd.remoteVersion;
+      pill.title = 'Update available: v' + (s.version || '?') + ' → v' + upd.remoteVersion +
+        (upd.modified ? ' (this script was edited locally)' : '');
+    }
+    li.append(icon, text, pill, dot);
+  } else {
+    li.append(icon, text, dot);
+  }
   li.addEventListener('click', () => openScript(s.filename));
   return li;
 }
@@ -492,6 +519,22 @@ function renderMeta(s) {
     chip.className = 'chip';
     const b = document.createElement('b'); b.textContent = k;
     chip.append(b, document.createTextNode(' ' + v));
+    els.metaBar.appendChild(chip);
+  }
+  // Update state of this script (from @updateURL / @downloadURL).
+  const upd = updateEntry(s.filename);
+  if (upd && upd.status === 'available') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip chip--action';
+    btn.textContent = '⇣ Update to v' + upd.remoteVersion + (upd.modified ? ' (edited locally)' : '');
+    btn.title = 'Download and install v' + upd.remoteVersion + ' from ' + (upd.url || 'its @downloadURL');
+    btn.addEventListener('click', () => updateScripts([s.filename]));
+    els.metaBar.appendChild(btn);
+  } else if (upd && upd.status === 'error') {
+    const chip = document.createElement('span');
+    chip.className = 'chip chip--warn';
+    chip.textContent = 'update check failed: ' + (upd.error || 'unknown error');
     els.metaBar.appendChild(chip);
   }
 }
@@ -802,6 +845,7 @@ fileOpsMenu.addEventListener('click', (e) => {
   if (!current) return;
   if (op === 'open-folder') send({ action: 'open_folder', filename: current });
   else if (op === 'copy-path') send({ action: 'get_path', filename: current });
+  else if (op === 'check-update') checkScriptsForUpdates([current]);
 });
 els.filter.addEventListener('input', renderList);
 
@@ -1261,6 +1305,289 @@ if (typeof ResizeObserver !== 'undefined') {
 }
 
 /* ===========================================================================
+ * Updates — userscripts (@updateURL / @downloadURL) and SayScript itself.
+ * The work runs in the background worker (background/script-updates.js and
+ * background/app-update.js); this page only shows state and sends commands.
+ * ========================================================================= */
+
+let updState = { app: null, scripts: {}, settings: {} };
+
+async function ctl(action, extra = {}) {
+  const res = await chrome.runtime.sendMessage({ __ms_control: true, action, ...extra });
+  if (!res || !res.ok) throw new Error((res && res.error) || 'The extension did not answer');
+  return res.data;
+}
+
+function updateEntry(filename) {
+  return updState.scripts ? updState.scripts[filename] : null;
+}
+
+/** Mirrors updateUrlsFor() in background/script-updates.js. */
+function isUpdatable(s) {
+  const dl = String(s.downloadURL || '').trim(), up = String(s.updateURL || '').trim();
+  if (/^none$/i.test(dl) || /^none$/i.test(up)) return false;
+  return /^https?:\/\//i.test(dl) || /^https?:\/\//i.test(up);
+}
+
+const shortSha = (sha) => (sha ? String(sha).slice(0, 7) : '—');
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+async function loadUpdateState() {
+  try { updState = await ctl('updates_get_state'); } catch { /* background asleep */ }
+  updState.scripts = updState.scripts || {};
+  updState.settings = updState.settings || {};
+}
+
+function availableUpdates() {
+  return Object.keys(updState.scripts || {}).filter((fn) =>
+    updState.scripts[fn].status === 'available' && scripts.has(fn));
+}
+
+function renderScriptsUpdateBar() {
+  const list = availableUpdates();
+  els.scriptsUpdateBar.hidden = list.length === 0;
+  els.scriptsUpdateText.textContent = plural(list.length, 'script update') + ' available';
+}
+
+function renderAppUpdate() {
+  const st = updState.app;
+  const available = !!(st && st.available);
+  els.appUpdateBar.hidden = !available;
+  if (available) {
+    els.appUpdateText.textContent = 'SayScript update available' +
+      (st.totalCommits ? ` (${plural(st.totalCommits, 'change')})` : '');
+  }
+  // Settings: installed version line.
+  const local = st && st.local;
+  let line;
+  if (!st) line = 'Installed version: not checked yet.';
+  else if (!local) line = 'Installed version: unknown (server offline?).';
+  else {
+    line = `Installed: ${local.commit ? shortSha(local.commit) : 'unknown build'}` +
+      (local.version ? ` · extension v${local.version}` : '') +
+      ` · ${local.mode === 'git' ? 'git checkout' : 'installed copy'}`;
+  }
+  if (st && st.checkedAt) {
+    line += `. Checked ${fmtTs(st.checkedAt)}: ` + (st.error ? 'error — ' + st.error
+      : available ? 'update available.' : 'up to date.');
+  }
+  if (local && !local.supported) line += ` In-app update unavailable: ${local.reason}.`;
+  els.appVersionInfo.textContent = line;
+}
+
+function renderUpdateSettings() {
+  const s = updState.settings || {};
+  els.appSourceRepo.value = s.appRepo || '';
+  els.appSourceBranch.value = s.appBranch || '';
+  setToggle(els.autoAppBtn, s.autoApp !== false);
+  setToggle(els.autoScriptsBtn, s.autoScripts !== false);
+  els.updateInterval.value = s.intervalHours || 6;
+}
+
+function setToggle(btn, on) { btn.classList.toggle('is-on', !!on); }
+
+function renderUpdates() {
+  renderScriptsUpdateBar();
+  renderAppUpdate();
+  renderUpdateSettings();
+}
+
+/** Check scripts for updates (all when `filenames` is omitted). */
+async function checkScriptsForUpdates(filenames) {
+  if (filenames && filenames.length === 1) {
+    const s = scripts.get(filenames[0]);
+    if (s && !isUpdatable(s)) {
+      flashStatus('this script has no @updateURL / @downloadURL', '#d29922');
+      return;
+    }
+  }
+  const btn = els.checkUpdatesBtn;
+  btn.disabled = true;
+  flashStatus('checking for updates…', '#58a6ff');
+  try {
+    const r = await ctl('scripts_update_check', filenames ? { filenames } : {});
+    updState.scripts = r.entries || {};
+    renderList(); renderScriptsUpdateBar();
+    if (current) renderMeta(scripts.get(current) || {});
+    const avail = filenames ? r.available.filter((f) => filenames.includes(f)) : r.available;
+    const errs = filenames ? r.errors.filter((f) => filenames.includes(f)) : r.errors;
+    if (!filenames && !r.updatable) flashStatus('no script has an @updateURL / @downloadURL', '#d29922');
+    else if (avail.length) flashStatus(plural(avail.length, 'update') + ' available', '#58a6ff');
+    else if (errs.length) flashStatus(plural(errs.length, 'check') + ' failed — see the red marks', '#f85149');
+    else flashStatus(filenames ? 'already up to date' : 'all scripts are up to date', '#3fb950');
+  } catch (e) {
+    flashStatus('update check failed: ' + e.message, '#f85149');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/** Install updates; asks before overwriting scripts that were edited locally. */
+async function updateScripts(filenames) {
+  if (!filenames.length) return;
+  if (dirty && current && filenames.includes(current)) {
+    if (!(await confirmDiscard(current))) return;
+    dirty = false; updateDirty();
+  }
+  els.scriptsUpdateAll.disabled = true;
+  flashStatus('updating ' + plural(filenames.length, 'script') + '…', '#58a6ff');
+  try {
+    let r = await ctl('scripts_update_apply', { filenames });
+    if (r.modified.length) {
+      const names = r.modified.map((fn) => (scripts.get(fn) || {}).name || fn);
+      const ok = await confirmDialog({
+        title: 'Overwrite local edits?',
+        body: `${names.join(', ')} ${r.modified.length === 1 ? 'was' : 'were'} edited after the last update. ` +
+          'Updating replaces those edits (the current code stays in History, so you can restore it).',
+        confirmLabel: 'Overwrite and update', danger: true,
+      });
+      if (ok) {
+        const forced = await ctl('scripts_update_apply', { filenames: r.modified, force: true });
+        r = { ...r, updated: r.updated.concat(forced.updated), failed: r.failed.concat(forced.failed), modified: [] };
+      }
+    }
+    await loadUpdateState();
+    renderList(); renderScriptsUpdateBar();
+    if (current && scripts.has(current)) renderMeta(scripts.get(current));
+    const parts = [];
+    if (r.updated.length) parts.push(plural(r.updated.length, 'script') + ' updated');
+    if (r.modified.length) parts.push(r.modified.length + ' skipped (edited locally)');
+    if (r.current.length) parts.push(r.current.length + ' already current');
+    if (r.failed.length) parts.push(r.failed.length + ' failed: ' + r.failed.map((f) => f.error).join('; '));
+    flashStatus(parts.join(' · ') || 'nothing to update', r.failed.length ? '#f85149' : '#3fb950');
+  } catch (e) {
+    flashStatus('update failed: ' + e.message, '#f85149');
+  } finally {
+    els.scriptsUpdateAll.disabled = false;
+  }
+}
+
+/* ---- SayScript self-update ---- */
+
+async function checkAppForUpdate({ openIfAvailable = false } = {}) {
+  els.appCheckBtn.disabled = true;
+  els.appVersionInfo.textContent = 'Checking…';
+  try {
+    updState.app = await ctl('app_update_check');
+    renderAppUpdate();
+    if (updState.app.error) flashStatus('SayScript update check failed: ' + updState.app.error, '#f85149');
+    else if (updState.app.available) { if (openIfAvailable) openAppUpdateDialog(); }
+    else flashStatus('SayScript is up to date', '#3fb950');
+  } catch (e) {
+    flashStatus('SayScript update check failed: ' + e.message, '#f85149');
+    renderAppUpdate();
+  } finally {
+    els.appCheckBtn.disabled = false;
+  }
+}
+
+function openAppUpdateDialog() {
+  const st = updState.app;
+  if (!st) return;
+  const local = st.local || {};
+  els.appUpdateSummary.textContent =
+    `${shortSha(local.commit)} → ${shortSha(st.latest)} from ${st.repo} (${st.branch})` +
+    (st.totalCommits ? ` · ${plural(st.totalCommits, 'new change')}` : '');
+  els.appUpdateCommits.innerHTML = '';
+  for (const c of st.commits || []) {
+    const li = document.createElement('li');
+    const code = document.createElement('code'); code.textContent = shortSha(c.sha);
+    const msg = document.createElement('span'); msg.textContent = c.message; msg.title = c.message;
+    li.append(code, msg);
+    els.appUpdateCommits.appendChild(li);
+  }
+  els.appUpdateNote.textContent = local.mode === 'git'
+    ? 'This install is a git checkout: the update runs "git pull --ff-only", then restarts the server and reloads the extension.'
+    : 'The server downloads the new version, verifies it (and rolls back if anything fails), restarts, and the extension reloads itself. Your scripts and settings are kept.';
+  els.appUpdateError.hidden = true;
+  if (local.supported === false) {
+    els.appUpdateError.textContent = 'In-app update is not possible here: ' + local.reason;
+    els.appUpdateError.hidden = false;
+  }
+  els.appUpdateGo.disabled = local.supported === false;
+  els.appUpdateGo.textContent = 'Update & restart';
+  els.appUpdateCancel.disabled = false;
+  if (!els.appUpdateDialog.open) els.appUpdateDialog.showModal();
+}
+
+async function runAppUpdate() {
+  if (dirty && !(await confirmDiscard(current || 'the new script'))) return;
+  els.appUpdateGo.disabled = true;
+  els.appUpdateCancel.disabled = true;
+  els.appUpdateGo.textContent = 'Updating…';
+  els.appUpdateError.hidden = true;
+  try {
+    const r = await ctl('app_update_apply');
+    els.appUpdateGo.textContent = 'Restarting…';
+    els.appUpdateNote.textContent = `Installed ${shortSha(r.commit)}. The server restarts and the extension reloads — this page re-opens by itself.`;
+  } catch (e) {
+    els.appUpdateError.textContent = 'Update failed: ' + e.message;
+    els.appUpdateError.hidden = false;
+    els.appUpdateGo.textContent = 'Retry';
+    els.appUpdateGo.disabled = false;
+    els.appUpdateCancel.disabled = false;
+  }
+}
+
+/* ---- settings ---- */
+
+async function saveUpdateSettings(patch) {
+  try {
+    updState.settings = await ctl('updates_set_settings', { settings: patch });
+    renderUpdateSettings();
+    flashStatus('update settings saved', '#58a6ff');
+  } catch (e) {
+    renderUpdateSettings();
+    flashStatus(e.message, '#f85149');
+  }
+}
+
+function initUpdates() {
+  renderUpdates();
+
+  els.checkUpdatesBtn.addEventListener('click', () => checkScriptsForUpdates());
+  els.scriptsUpdateAll.addEventListener('click', () => updateScripts(availableUpdates()));
+  els.appUpdateOpen.addEventListener('click', openAppUpdateDialog);
+  els.appUpdateCancel.addEventListener('click', () => els.appUpdateDialog.close());
+  els.appUpdateGo.addEventListener('click', runAppUpdate);
+  els.appCheckBtn.addEventListener('click', () => checkAppForUpdate({ openIfAvailable: true }));
+
+  els.appSourceRepo.addEventListener('change', () => saveUpdateSettings({ appRepo: els.appSourceRepo.value }));
+  els.appSourceBranch.addEventListener('change', () => saveUpdateSettings({ appBranch: els.appSourceBranch.value }));
+  els.autoAppBtn.addEventListener('click', () => saveUpdateSettings({ autoApp: !els.autoAppBtn.classList.contains('is-on') }));
+  els.autoScriptsBtn.addEventListener('click', () => saveUpdateSettings({ autoScripts: !els.autoScriptsBtn.classList.contains('is-on') }));
+  els.updateInterval.addEventListener('change', () => saveUpdateSettings({ intervalHours: els.updateInterval.value }));
+
+  // The background worker (periodic checks, other tabs) updates storage — follow it.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.ms_script_updates) {
+      updState.scripts = changes.ms_script_updates.newValue || {};
+      renderList(); renderScriptsUpdateBar();
+      if (current && scripts.has(current)) renderMeta(scripts.get(current));
+    }
+    if (changes.ms_app_update) {
+      updState.app = changes.ms_app_update.newValue || null;
+      renderAppUpdate();
+    }
+  });
+
+  // Just came back from a self-update (the extension re-opened this page).
+  chrome.storage.local.get('ms_app_notice').then(({ ms_app_notice: n }) => {
+    if (!n) return;
+    chrome.storage.local.remove('ms_app_notice');
+    setTimeout(() => flashStatus(`SayScript updated: ${shortSha(n.from)} → ${shortSha(n.to)}`, '#3fb950'), 600);
+    setTimeout(() => checkAppForUpdate(), 4000);  // refresh "installed" info once the server is back
+  });
+
+  // First visit / stale: refresh the SayScript status quietly.
+  const st = updState.app;
+  if (!st || Date.now() - (st.checkedAt || 0) > 60 * 60 * 1000) {
+    ctl('app_update_check').then((r) => { updState.app = r; renderAppUpdate(); }).catch(() => {});
+  }
+}
+
+/* ===========================================================================
  * Version history viewer
  * ========================================================================= */
 
@@ -1396,8 +1723,9 @@ async function syncEnabledFromBackground() {
     }
   });
 
-  await Promise.all([syncEnabledFromBackground(), loadIconCache()]);
+  await Promise.all([syncEnabledFromBackground(), loadIconCache(), loadUpdateState()]);
   clearEditor();
   connect();
   tryOpenPending();
+  initUpdates();
 })();

@@ -26,6 +26,8 @@ async function loadServerUrl() {
 }
 
 let socket = null;
+let reqSeq = 0;
+const pending = new Map();      // req id -> { resolve, reject, timer }
 let reconnectTimer = null;
 let reconnectDelay = 1000;       // backoff, capped
 let keepAliveTimer = null;
@@ -78,6 +80,7 @@ function doConnect() {
   ws.addEventListener('close', () => {
     if (socket !== ws) return; // a newer socket already took over
     state.connected = false;
+    rejectAllPending('Lost the connection to the SayScript server');
     stopKeepAlive();
     updateBadge();
     scheduleReconnect();
@@ -119,7 +122,53 @@ function scheduleApplyChanges(delayMs) {
   }, delayMs);
 }
 
+/** Send an action to the server and resolve with its direct reply (matched by
+ *  a `req` id the server echoes back). `error` / `*_failed` replies reject. */
+export function request(payload, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      reject(new Error('Not connected to the SayScript server'));
+      return;
+    }
+    const req = 'bg' + (++reqSeq);
+    const timer = setTimeout(() => {
+      pending.delete(req);
+      reject(new Error('The SayScript server did not answer in time'));
+    }, timeoutMs);
+    pending.set(req, { resolve, reject, timer });
+    socket.send(JSON.stringify({ ...payload, req }));
+  });
+}
+
+/** Resolve once the socket is open (e.g. right after the worker woke up). */
+export async function waitForConnection(timeoutMs = 8000) {
+  const until = Date.now() + timeoutMs;
+  connect();
+  while (!state.connected) {
+    if (Date.now() > until) throw new Error('The SayScript server is not running');
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+function rejectAllPending(message) {
+  for (const [req, p] of pending) {
+    clearTimeout(p.timer);
+    p.reject(new Error(message));
+    pending.delete(req);
+  }
+}
+
+function settlePending(msg) {
+  const p = msg.req != null && pending.get(msg.req);
+  if (!p) return;
+  pending.delete(msg.req);
+  clearTimeout(p.timer);
+  if (msg.type === 'error' || /_failed$/.test(msg.type)) p.reject(new Error(msg.message || 'Server error'));
+  else p.resolve(msg);
+}
+
 function handleServerMessage(msg) {
+  settlePending(msg);
   switch (msg.type) {
     case 'all_scripts':
       state.scripts.clear();
@@ -139,8 +188,16 @@ function handleServerMessage(msg) {
       scheduleApplyChanges(500);
       break;
 
-    case 'pong':
     case 'update_ack':
+      // Our own write (e.g. a script update) — the server does not echo it
+      // back as script_changed, so apply it here.
+      if (msg.script) {
+        state.scripts.set(msg.script.filename, msg.script);
+        scheduleApplyChanges(300);
+      }
+      break;
+
+    case 'pong':
     case 'delete_ack':
       break;
   }

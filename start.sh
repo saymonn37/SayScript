@@ -111,5 +111,14 @@ echo "  enable \"Allow user scripts\" on its Details page, then open the dashboa
 echo "${c_dim}  Press Ctrl+C to stop.${c_off}"
 echo "------------------------------------------------"
 
-# exec so Ctrl+C / signals go straight to PHP and the script returns its exit code
-exec php "$SERVER_DIR/server.php" --port="$PORT" --dir="$SCRIPTS_DIR" --interval="$INTERVAL"
+# Exit code 75 = the server installed an in-app update and asks to be restarted.
+# Any other exit code (Ctrl+C, crash) ends the script with that code.
+while true; do
+  set +e
+  php "$SERVER_DIR/server.php" --port="$PORT" --dir="$SCRIPTS_DIR" --interval="$INTERVAL"
+  code=$?
+  set -e
+  [[ $code -eq 75 ]] || exit "$code"
+  info "Restarting with the updated version…"
+  sleep 1
+done

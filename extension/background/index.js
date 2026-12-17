@@ -8,6 +8,8 @@
  *   - badge         — per-tab badge counts
  *   - gm-bridge     — GM_* messages + CORS-free fetch
  *   - ws-client     — WebSocket to the PHP server
+ *   - script-updates — @updateURL/@downloadURL checks + installs
+ *   - app-update    — self-update of SayScript (server + extension)
  *
  * This file owns the message routers, the dashboard/popup control API, the tab
  * badge listeners, and boot.
@@ -19,6 +21,11 @@ import { syncRegistrations, applyOneRegistration } from './registration.js';
 import { updateTabBadge, updateBadge } from './badge.js';
 import { handleGmMessage } from './gm-bridge.js';
 import { connect } from './ws-client.js';
+import { checkScriptUpdates, applyScriptUpdates, loadScriptUpdates } from './script-updates.js';
+import {
+  checkAppUpdate, applyAppUpdate, getAppStatus, getUpdateSettings, setUpdateSettings,
+  finishAppUpdateReload,
+} from './app-update.js';
 
 /* -------------------------- message routers ------------------------------ */
 
@@ -80,6 +87,27 @@ async function handleControl(msg) {
     case 'resync':
       await syncRegistrations();
       return true;
+
+    /* ----- updates ----- */
+    case 'updates_get_state':
+      return {
+        app: await getAppStatus(),
+        scripts: await loadScriptUpdates(),
+        settings: await getUpdateSettings(),
+      };
+    case 'updates_set_settings': {
+      const settings = await setUpdateSettings(msg.settings);
+      await scheduleUpdateAlarm();
+      return settings;
+    }
+    case 'scripts_update_check':
+      return checkScriptUpdates(Array.isArray(msg.filenames) ? msg.filenames : undefined);
+    case 'scripts_update_apply':
+      return applyScriptUpdates(msg.filenames || [], { force: !!msg.force });
+    case 'app_update_check':
+      return checkAppUpdate();
+    case 'app_update_apply':
+      return applyAppUpdate();
     default:
       throw new Error('Unknown control action: ' + msg.action);
   }
@@ -100,6 +128,64 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 /* The toolbar action shows popup.html (set in manifest); the popup lists the
  * scripts running on the current tab and links to the dashboard. */
 
+/* -------------------------- background update checks -------------------- */
+
+const UPDATE_ALARM = 'sayscript-update-check';
+
+async function scheduleUpdateAlarm() {
+  const s = await getUpdateSettings();
+  if (!s.autoApp && !s.autoScripts) { await chrome.alarms.clear(UPDATE_ALARM); return; }
+  const period = s.intervalHours * 60;
+  const existing = await chrome.alarms.get(UPDATE_ALARM);
+  if (existing && existing.periodInMinutes === period) return;
+  await chrome.alarms.create(UPDATE_ALARM, { delayInMinutes: 1, periodInMinutes: period });
+}
+
+function notify(id, title, message) {
+  chrome.notifications.create(id, {
+    type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon128.png'), title, message, priority: 0,
+  }).catch(() => {});
+}
+
+/** Periodic check; notifies once per new SayScript commit / script version. */
+async function runAutoChecks() {
+  const s = await getUpdateSettings();
+  const notified = (await chrome.storage.local.get('ms_update_notified')).ms_update_notified || { app: null, scripts: [] };
+
+  if (s.autoApp) {
+    const st = await checkAppUpdate();
+    if (st.available && st.latest !== notified.app) {
+      notify('sayscript-app-update', 'SayScript update available',
+        (st.totalCommits ? `${st.totalCommits} new change(s). ` : '') + 'Open the dashboard to update.');
+      notified.app = st.latest;
+    }
+  }
+
+  if (s.autoScripts) {
+    const r = await checkScriptUpdates();
+    const keys = r.available.map((fn) => `${fn}@${r.entries[fn].remoteVersion}`);
+    const fresh = keys.filter((k) => !notified.scripts.includes(k));
+    if (fresh.length) {
+      const one = r.available.length === 1 && state.scripts.get(r.available[0]);
+      notify('sayscript-script-updates', 'Userscript updates available',
+        one ? `${one.name || one.filename} → v${r.entries[one.filename].remoteVersion}`
+            : `${r.available.length} scripts can be updated. Open the dashboard → Update all.`);
+    }
+    notified.scripts = keys;
+  }
+  await chrome.storage.local.set({ ms_update_notified: notified });
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === UPDATE_ALARM) runAutoChecks().catch((e) => console.warn('[SayScript] update check failed', e));
+});
+
+chrome.notifications.onClicked.addListener((id) => {
+  if (!id.startsWith('sayscript-')) return;
+  chrome.notifications.clear(id);
+  chrome.runtime.openOptionsPage();
+});
+
 /* -------------------------- boot ----------------------------------------- */
 
 // onInstalled, onStartup and the top-level call can all fire for one SW
@@ -111,6 +197,8 @@ function boot() {
       await loadState();
       await syncRegistrations(); // register from cached state immediately
       connect();
+      scheduleUpdateAlarm().catch(() => {});
+      finishAppUpdateReload().catch(() => {});
     })();
   }
   return bootPromise;

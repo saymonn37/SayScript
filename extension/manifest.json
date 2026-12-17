@@ -9,7 +9,9 @@
     "scripting",
     "activeTab",
     "userScripts",
-    "tabs"
+    "tabs",
+    "alarms",
+    "notifications"
   ],
   "host_permissions": [
     "<all_urls>"

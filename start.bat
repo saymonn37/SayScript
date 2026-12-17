@@ -51,6 +51,13 @@ echo   Load the extension\ folder at chrome://extensions
 echo   ^(Developer mode ON, then "Allow user scripts" on its Details page^).
 echo   Press Ctrl+C to stop.
 echo ------------------------------------------------
+REM Exit code 75 = the server installed an in-app update and asks to be restarted.
+:run
 php server.php %*
+if "%errorlevel%"=="75" (
+  echo Restarting with the updated version...
+  timeout /t 1 /nobreak >nul
+  goto run
+)
 
 endlocal

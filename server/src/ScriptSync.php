@@ -19,17 +19,31 @@ final class ScriptSync implements MessageComponentInterface
     private \SplObjectStorage $clients;
     private ScriptRepository $repo;
     private HistoryStore $history;
+    private ?AppUpdater $updater;
+
+    /** Called after a successful app update; schedules the process restart. */
+    private ?\Closure $restartHandler = null;
+
+    /** Correlation id of the request being handled — echoed on direct replies. */
+    private string|int|null $replyReq = null;
+    private ?ConnectionInterface $replyTo = null;
 
     /** filename => ['mtime' => int, 'size' => int] used for change detection */
     private array $snapshots = [];
 
-    public function __construct(ScriptRepository $repo, HistoryStore $history)
+    public function __construct(ScriptRepository $repo, HistoryStore $history, ?AppUpdater $updater = null)
     {
         $this->clients = new \SplObjectStorage();
         $this->repo    = $repo;
         $this->history = $history;
+        $this->updater = $updater;
         $this->snapshots = $this->repo->snapshotDir();
         $this->log("Watching: {$this->repo->dir()} (" . count($this->snapshots) . " script(s) found)");
+    }
+
+    public function setRestartHandler(\Closure $handler): void
+    {
+        $this->restartHandler = $handler;
     }
 
     /* ----- connection lifecycle ----- */
@@ -71,6 +85,21 @@ final class ScriptSync implements MessageComponentInterface
             return;
         }
 
+        // Optional request id: replies to this client carry it back so callers
+        // can match a response to their request.
+        $req = $data['req'] ?? null;
+        $this->replyReq = (is_string($req) && strlen($req) <= 64) || is_int($req) ? $req : null;
+        $this->replyTo  = $from;
+        try {
+            $this->dispatch($from, $data);
+        } finally {
+            $this->replyReq = null;
+            $this->replyTo  = null;
+        }
+    }
+
+    private function dispatch(ConnectionInterface $from, array $data): void
+    {
         switch ($data['action']) {
             case 'fetch_all_scripts':
                 $this->send($from, [
@@ -117,6 +146,14 @@ final class ScriptSync implements MessageComponentInterface
 
             case 'set_history_cap':
                 $this->handleSetHistoryCap($data);
+                break;
+
+            case 'app_info':
+                $this->send($from, ['type' => 'app_info', 'info' => $this->updater?->info()]);
+                break;
+
+            case 'app_update':
+                $this->handleAppUpdate($from, $data);
                 break;
 
             case 'ping':
@@ -330,6 +367,40 @@ final class ScriptSync implements MessageComponentInterface
         return false;
     }
 
+    /* ----- app self-update ----- */
+
+    /**
+     * Update SayScript itself, then restart. Blocks the loop while it runs
+     * (download + unpack + checks) — acceptable: the server restarts anyway.
+     */
+    private function handleAppUpdate(ConnectionInterface $from, array $data): void
+    {
+        $repo   = (string)($data['repo'] ?? '');
+        $commit = strtolower((string)($data['commit'] ?? ''));
+        if ($this->updater === null || !AppUpdater::validRepo($repo) || !AppUpdater::validCommit($commit)) {
+            $this->send($from, ['type' => 'app_update_failed', 'message' => 'Invalid update request']);
+            return;
+        }
+        $this->log("App update requested: {$repo}@{$commit}");
+        try {
+            $installed = $this->updater->update($repo, $commit);
+        } catch (\Throwable $e) {
+            $this->log('App update FAILED: ' . $e->getMessage());
+            $this->send($from, ['type' => 'app_update_failed', 'message' => $e->getMessage()]);
+            return;
+        }
+        $this->log("App updated to {$installed} — restarting");
+        $this->send($from, [
+            'type'       => 'app_update_done',
+            'commit'     => $installed,
+            'restarting' => $this->restartHandler !== null,
+        ]);
+        $this->broadcast(['type' => 'app_restarting', 'commit' => $installed], $from);
+        if ($this->restartHandler !== null) {
+            ($this->restartHandler)();
+        }
+    }
+
     /* ----- history action handlers ----- */
 
     private function handleFetchHistory(ConnectionInterface $from, array $data): void
@@ -433,6 +504,9 @@ final class ScriptSync implements MessageComponentInterface
 
     private function send(ConnectionInterface $conn, array $payload): void
     {
+        if ($this->replyReq !== null && $conn === $this->replyTo) {
+            $payload['req'] = $this->replyReq;
+        }
         $conn->send(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     }
 

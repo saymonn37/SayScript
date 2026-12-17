@@ -175,6 +175,53 @@ pages on the next page load.
 
 ---
 
+## Updates
+
+### Userscripts (`@updateURL` / `@downloadURL`)
+
+Same rules as Tampermonkey:
+
+```js
+// @version      1.4.0
+// @updateURL    https://example.com/my-script.meta.js   ← checked for a newer @version (optional)
+// @downloadURL  https://example.com/my-script.user.js   ← where the new code comes from
+```
+
+- A script updates only when the remote `@version` is **higher** (compared part by
+  part: `1.10` > `1.9`). `@downloadURL none` turns updates off for that script.
+- **⇣** (bottom of the script list) checks every script; scripts with an update get
+  a version pill in the list, and **Update all** installs them in one go. One
+  script: **File operations → Check for update**, then **⇣ Update to vX** in the
+  editor's metadata bar.
+- Updates are written to the `.user.js` file and recorded in **History**, so any
+  update can be undone.
+- **Local edits are protected:** if a script was changed after its last update,
+  SayScript asks before overwriting it.
+- Settings → **Automatic update checks** runs the check in the background
+  (default every 6 hours) and shows a desktop notification.
+
+### SayScript itself
+
+When the update source (Settings → **Update source**, `owner/repo` + branch;
+default: the official repository) has newer commits, a green **SayScript update
+available** bar appears (plus a notification). **Update & restart**:
+
+1. the server downloads that commit, swaps the app files (your scripts,
+   `server/vendor/` and port config are kept), runs `composer install` if
+   dependencies changed, then lints and self-tests the new server;
+2. on **any** failure the previous version is restored; otherwise the server
+   exits with code 75 and the service manager (systemd / launchd / the Windows
+   launcher / `start.sh` / `start.bat`) starts the new version;
+3. the extension reloads itself from the updated files and re-opens the dashboard.
+
+The replaced version is kept in `.update/previous/`. A **git checkout** (e.g.
+`install.sh --in-place`) updates with `git pull --ff-only` instead and refuses
+when it has uncommitted changes. The installed commit is stored in
+`.sayscript-build.json`; installs without it (e.g. from a ZIP) are offered the
+latest version.
+
+---
+
 ## Tampermonkey compatibility (the `GM` API)
 
 Injected before every script (`extension/gm-polyfill.js`):
@@ -203,6 +250,7 @@ sayscript/
 │   │   ├── MetadataParser.php   ← parses the ==UserScript== block
 │   │   ├── ScriptRepository.php ← *.user.js file IO + path-traversal guard
 │   │   ├── HistoryStore.php     ← per-script version history + pruning
+│   │   ├── AppUpdater.php       ← in-app self-update (download · swap · verify · rollback)
 │   │   └── ScriptSync.php       ← the Ratchet WebSocket component
 │   └── composer.json
 └── extension/               ← the Chromium MV3 extension (load this unpacked)
@@ -215,6 +263,9 @@ sayscript/
     │   ├── registration.js      ← chrome.userScripts (un)registration
     │   ├── badge.js             ← per-tab badge counts
     │   ├── gm-bridge.js         ← GM_* messages + CORS-free fetch
+    │   ├── script-updates.js    ← @updateURL / @downloadURL checks + installs
+    │   ├── app-update.js        ← SayScript self-update (check · apply · reload)
+    │   ├── userscript-meta.js   ← metadata parsing · version compare · hashing
     │   └── ws-client.js         ← resilient WebSocket to the server
     ├── options.html , options.css
     ├── options/             ← dashboard scripts (classic, shared scope)

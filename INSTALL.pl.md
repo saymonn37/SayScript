@@ -124,6 +124,16 @@ Windows — `runtime\run-server.cmd`; Linux/macOS — `./start.sh`.
 
 ## Aktualizacja
 
-Pobierz nowy ZIP, rozpakuj go i uruchom kreator ponownie. Podmieni kod aplikacji w stałym
-katalogu, a **Twoje skrypty, port i zależności zostają**. W `chrome://extensions` kliknij ikonę
-odświeżenia przy SayScript.
+**Z poziomu panelu (zalecane):** gdy pojawi się nowa wersja, w panelu SayScript zobaczysz zielony
+pasek **„SayScript update available”** (i powiadomienie). Kliknij **Update…**, a potem
+**Update & restart**. Program sam pobierze nową wersję, sprawdzi ją, zrestartuje serwer i przeładuje
+rozszerzenie. Panel otworzy się ponownie. Jeśli coś pójdzie nie tak, poprzednia wersja zostanie
+przywrócona automatycznie. Ręcznie sprawdzisz to w **Ustawieniach → Check for SayScript update**.
+
+**Ręcznie:** pobierz nowy ZIP, rozpakuj go i uruchom kreator ponownie. Podmieni kod aplikacji w
+stałym katalogu, a **Twoje skrypty, port i zależności zostają**. W `chrome://extensions` kliknij
+ikonę odświeżenia przy SayScript.
+
+**Skrypty:** skrypty z polem `@downloadURL` (lub `@updateURL`) aktualizują się przyciskiem **⇣**
+pod listą skryptów, a potem **Update all**. Skrypt aktualizuje się tylko wtedy, gdy ma wyższą
+`@version`. Każda aktualizacja trafia do historii, więc da się ją cofnąć.

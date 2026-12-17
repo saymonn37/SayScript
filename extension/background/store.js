@@ -3,6 +3,9 @@
  *
  * Storage keys (DO NOT rename — renaming wipes user state):
  *   ms_scripts, ms_enabled, ms_values:<filename>
+ * Update keys (see script-updates.js / app-update.js):
+ *   ms_script_updates, ms_app_update, ms_update_settings, ms_update_notified,
+ *   ms_app_reload (transient), ms_app_notice (transient)
  */
 
 export const state = {

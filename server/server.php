@@ -13,8 +13,13 @@
  *   - ScriptRepository — reads/writes *.user.js (+ the path-traversal guard).
  *   - HistoryStore     — per-script version history under .history/.
  *   - ScriptSync       — the Ratchet WebSocket component tying it together.
+ *   - AppUpdater       — in-app self-update of SayScript (server + extension).
  *
  * Usage:  php server.php [--port=8165] [--host=127.0.0.1] [--dir=../scripts] [--interval=1.0]
+ *         php server.php --self-test   (load every class and exit; used by the updater)
+ *
+ * Exit code 75 means "restart me" (after an in-app update) — the service
+ * manager / start.sh / start.bat loop starts the new version.
  *
  * Requires:  composer install   (cboden/ratchet)
  */
@@ -26,6 +31,7 @@ require __DIR__ . '/src/MetadataParser.php';
 require __DIR__ . '/src/HistoryStore.php';
 require __DIR__ . '/src/ScriptRepository.php';
 require __DIR__ . '/src/ScriptSync.php';
+require __DIR__ . '/src/AppUpdater.php';
 
 use Ratchet\Server\IoServer;
 use Ratchet\Http\HttpServer;
@@ -33,12 +39,28 @@ use Ratchet\WebSocket\WsServer;
 use SayScript\ScriptRepository;
 use SayScript\HistoryStore;
 use SayScript\ScriptSync;
+use SayScript\AppUpdater;
 
 /* --------------------------------------------------------------------------
  * CLI argument parsing
  * ------------------------------------------------------------------------ */
 
-$options = getopt('', ['port::', 'host::', 'dir::', 'interval::', 'help']);
+$options = getopt('', ['port::', 'host::', 'dir::', 'interval::', 'help', 'self-test']);
+
+// Used by AppUpdater before switching to a new version: prove that the code
+// and its dependencies load, without binding the port.
+if (isset($options['self-test'])) {
+    $classes = [ScriptRepository::class, HistoryStore::class, ScriptSync::class, AppUpdater::class,
+        IoServer::class, HttpServer::class, WsServer::class];
+    foreach ($classes as $class) {
+        if (!class_exists($class)) {
+            fwrite(STDOUT, "self-test failed: missing class {$class}\n");
+            exit(1);
+        }
+    }
+    fwrite(STDOUT, "self-test ok\n");
+    exit(0);
+}
 
 if (isset($options['help'])) {
     fwrite(STDOUT, "SayScript server\n");
@@ -69,13 +91,23 @@ $scriptsDir = realpath($scriptsDir) ?: $scriptsDir;
 
 $repo    = new ScriptRepository($scriptsDir);
 $history = new HistoryStore($scriptsDir . DIRECTORY_SEPARATOR . '.history', HISTORY_CAP_DEFAULT);
-$sync    = new ScriptSync($repo, $history);
+$updater = new AppUpdater(dirname(__DIR__));
+$sync    = new ScriptSync($repo, $history, $updater);
 
 $server = IoServer::factory(
     new HttpServer(new WsServer($sync)),
     $port,
     $host
 );
+
+// After an in-app update: let the reply reach the client, then exit so the
+// supervisor (systemd / launchd / Windows launcher loop / start.sh) restarts us.
+$sync->setRestartHandler(static function () use ($server): void {
+    $server->loop->addTimer(0.8, static function (): void {
+        fwrite(STDOUT, "Restarting to load the updated version…\n");
+        exit(AppUpdater::RESTART_EXIT_CODE);
+    });
+});
 
 // Non-blocking filesystem watcher: a periodic timer on the React event loop.
 $server->loop->addPeriodicTimer($interval, static function () use ($sync) {

@@ -29,3 +29,7 @@ desktop.ini
 
 # Written by the installers when the default port 8165 was busy
 /extension/server-config.json
+
+# In-app self-update: installed-version marker + staging/backup folder
+/.sayscript-build.json
+/.update/

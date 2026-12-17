@@ -96,6 +96,8 @@ final class ScriptRepository
             'runAt'       => $meta['run_at'],
             'requires'    => $meta['requires'],
             'grants'      => $meta['grants'],
+            'updateURL'   => $meta['update_url'],
+            'downloadURL' => $meta['download_url'],
             'code'        => $code,
             'mtime'       => (int)@filemtime($path),
             'size'        => (int)@filesize($path),
