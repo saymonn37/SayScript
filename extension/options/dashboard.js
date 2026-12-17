@@ -65,6 +65,10 @@ const els = {
   scriptsUpdateAll: $('scripts-update-all'), scriptsUpdateSources: $('scripts-update-sources'),
   sourcesList: $('sources-list'), sourceForm: $('source-form'), sourceName: $('source-name'),
   sourceRepo: $('source-repo'), sourceToken: $('source-token'), sourceFormHint: $('source-form-hint'),
+  newScriptsBar: $('new-scripts-bar'), newScriptsText: $('new-scripts-text'), newScriptsReview: $('new-scripts-review'),
+  catalogDialog: $('catalog-dialog'), catalogTitle: $('catalog-title'), catalogSub: $('catalog-sub'),
+  catalogList: $('catalog-list'), catalogRemoved: $('catalog-removed'), catalogSummary: $('catalog-summary'),
+  catalogRefresh: $('catalog-refresh'), catalogInstallAll: $('catalog-install-all'), catalogClose: $('catalog-close'),
   sourceCancel: $('source-cancel'), sourceSave: $('source-save'), sourceAdd: $('source-add'),
   appUpdateBar: $('app-update-bar'), appUpdateText: $('app-update-text'), appUpdateOpen: $('app-update-open'),
   appUpdateDialog: $('app-update-dialog'), appUpdateSummary: $('app-update-summary'),
@@ -857,6 +861,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!fileOpsMenu.hidden) { setFileOpsMenu(false); return; }
   if (els.confirmDialog.open) return; // the confirm modal handles its own Esc
+  if (els.catalogDialog.open || els.appUpdateDialog.open) return; // native dialogs close themselves
   if (isSettingsOpen()) { e.preventDefault(); closeSettings(); return; }
   if (els.historyDialog.open || els.importDialog.open) return; // dialogs handle Esc themselves
   if (current || isNewDraft) {
@@ -1618,6 +1623,7 @@ function renderSources() {
     };
     const pending = (updatesBySource().get(src.id) || []);
     if (pending.length) btn(`Update ${pending.length} script${pending.length === 1 ? '' : 's'}`, () => updateScripts(pending), 'btn btn--primary btn--sm');
+    btn('Browse scripts', () => openCatalog(src.id));
     btn('Test', async (e) => {
       e.target.disabled = true; e.target.textContent = 'Testing…';
       try { updState.sources = await ctl('sources_test', { id: src.id }); renderSources(); }
@@ -1667,7 +1673,10 @@ async function saveSourceForm() {
     renderSources();
     const saved = sourceById(r.id);
     if (saved && saved.lastTest && !saved.lastTest.ok) flashStatus(`saved, but the test failed: ${saved.lastTest.message}`, '#f85149');
-    else flashStatus('source saved', '#3fb950');
+    else {
+      flashStatus('source saved', '#3fb950');
+      if (!source.id) openCatalog(r.id);   // a new source: show what it offers right away
+    }
   } catch (e) {
     els.sourceFormHint.textContent = e.message;
   } finally {
@@ -1677,6 +1686,123 @@ async function saveSourceForm() {
 
 async function refreshSources() {
   try { updState.sources = await ctl('sources_list'); renderSources(); renderScriptsUpdateBar(); } catch { /* ignore */ }
+}
+
+/* ---- repository catalog (browse / install a source's scripts) ---- */
+
+let catalogFor = null;      // source id shown in the catalog dialog
+let catalogData = null;
+let newScriptsSummary = [];
+
+function renderNewScriptsBar() {
+  const withNew = newScriptsSummary.filter((x) => x.newCount > 0);
+  const total = withNew.reduce((n, x) => n + x.newCount, 0);
+  els.newScriptsBar.hidden = total === 0;
+  els.newScriptsText.textContent = plural(total, 'new script') +
+    (withNew.length === 1 ? ' in ' + withNew[0].name : ' in your sources');
+}
+
+async function refreshNewScripts() {
+  try { newScriptsSummary = await ctl('catalog_summary'); } catch { newScriptsSummary = []; }
+  renderNewScriptsBar();
+}
+
+async function openCatalog(id, { scan = true } = {}) {
+  catalogFor = id;
+  const src = sourceById(id);
+  els.catalogTitle.textContent = src ? src.name : 'Scripts';
+  els.catalogSub.textContent = 'Loading the repository…';
+  els.catalogList.innerHTML = '';
+  els.catalogRemoved.hidden = true;
+  els.catalogSummary.textContent = '';
+  els.catalogInstallAll.disabled = true;
+  if (!els.catalogDialog.open) els.catalogDialog.showModal();
+  try {
+    catalogData = await ctl(scan ? 'catalog_scan' : 'catalog_get', { id });
+    if (catalogFor === id) renderCatalog();
+  } catch (e) {
+    els.catalogSub.textContent = 'Could not load the repository: ' + e.message;
+  }
+  refreshNewScripts();
+}
+
+function renderCatalog() {
+  const c = catalogData;
+  if (!c) return;
+  els.catalogSub.textContent = c.error
+    ? 'Could not load the repository: ' + c.error
+    : `${c.source.repo}${c.branch ? ' · ' + c.branch : ''} · ${plural(c.files.length, 'script')}` +
+      (c.at ? ` · checked ${fmtTs(c.at)}` : '');
+  els.catalogList.innerHTML = '';
+  for (const f of c.files) {
+    const li = document.createElement('li');
+    li.className = 'catalog-item' + (f.ignored && f.status === 'new' ? ' is-ignored' : '');
+    const main = document.createElement('div'); main.className = 'catalog-main';
+    const name = document.createElement('div'); name.className = 'catalog-name'; name.textContent = f.name;
+    if (f.version) { const v = document.createElement('small'); v.textContent = 'v' + f.version; name.appendChild(v); }
+    main.appendChild(name);
+    if (f.description) { const d = document.createElement('div'); d.className = 'catalog-desc'; d.textContent = f.description; main.appendChild(d); }
+    const p = document.createElement('div'); p.className = 'catalog-path'; p.textContent = f.path; main.appendChild(p);
+    if (!f.error && !f.hasUpdateUrl) {
+      const w = document.createElement('div'); w.className = 'catalog-warn';
+      w.textContent = 'No @downloadURL — once installed it will not update automatically.';
+      main.appendChild(w);
+    }
+
+    const act = document.createElement('div'); act.className = 'catalog-actions';
+    const btn = (label, cls, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn btn--sm ' + cls; b.textContent = label;
+      b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } finally { b.disabled = false; } });
+      act.appendChild(b);
+    };
+    const stateTag = (text, bad) => {
+      const t = document.createElement('span'); t.className = 'catalog-state' + (bad ? ' bad' : ''); t.textContent = text;
+      act.appendChild(t);
+    };
+    if (f.status === 'error') stateTag(f.error, true);
+    else if (f.status === 'installed') stateTag('✓ installed' + (f.installedVersion ? ' v' + f.installedVersion : ''));
+    else if (f.status === 'update') {
+      stateTag('installed v' + (f.installedVersion || '?'));
+      btn('Update to v' + f.version, 'btn--primary', async () => { await updateScripts([f.filename]); await openCatalog(catalogFor, { scan: false }); });
+    } else {
+      btn('Install', 'btn--primary', () => installFromCatalog([f.path]));
+      btn(f.ignored ? 'Show' : 'Hide', 'btn--ghost', async () => {
+        catalogData = await ctl('catalog_ignore', { id: catalogFor, path: f.path, ignored: !f.ignored });
+        renderCatalog(); refreshNewScripts();
+      });
+    }
+    li.append(main, act);
+    els.catalogList.appendChild(li);
+  }
+  els.catalogRemoved.hidden = !c.removed.length;
+  els.catalogRemoved.textContent = c.removed.length
+    ? 'No longer in the repository (still installed here): ' + c.removed.map((r) => r.name).join(', ') +
+      '. Disable or delete them if they are obsolete.'
+    : '';
+  const fresh = c.files.filter((f) => f.status === 'new' && !f.ignored);
+  els.catalogInstallAll.disabled = !fresh.length;
+  els.catalogInstallAll.textContent = fresh.length ? `Install all new (${fresh.length})` : 'Install all new';
+  const counts = ['installed', 'update', 'new'].map((k) => [k, c.files.filter((f) => f.status === k).length]);
+  els.catalogSummary.textContent = counts.filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(' · ');
+}
+
+async function installFromCatalog(paths) {
+  if (!catalogFor || !paths.length) return;
+  els.catalogInstallAll.disabled = true;
+  try {
+    const r = await ctl('catalog_install', { id: catalogFor, paths });
+    const parts = [];
+    if (r.installed.length) parts.push(plural(r.installed.length, 'script') + ' installed');
+    if (r.skipped.length) parts.push(r.skipped.length + ' already installed');
+    if (r.failed.length) parts.push(r.failed.length + ' failed: ' + r.failed.map((f) => f.error).join('; '));
+    flashStatus(parts.join(' · ') || 'nothing installed', r.failed.length ? '#f85149' : '#3fb950');
+    await loadUpdateState();
+    await openCatalog(catalogFor, { scan: false });
+  } catch (e) {
+    flashStatus('install failed: ' + e.message, '#f85149');
+    renderCatalog();
+  }
 }
 
 /* ---- settings ---- */
@@ -1708,6 +1834,19 @@ function initUpdates() {
   els.autoScriptsBtn.addEventListener('click', () => saveUpdateSettings({ autoScripts: !els.autoScriptsBtn.classList.contains('is-on') }));
   els.updateInterval.addEventListener('change', () => saveUpdateSettings({ intervalHours: els.updateInterval.value }));
 
+  els.newScriptsReview.addEventListener('click', () => {
+    const first = newScriptsSummary.find((x) => x.newCount > 0);
+    if (first) openCatalog(first.id);
+  });
+  els.catalogClose.addEventListener('click', () => els.catalogDialog.close());
+  els.catalogRefresh.addEventListener('click', () => catalogFor && openCatalog(catalogFor));
+  els.catalogInstallAll.addEventListener('click', () => {
+    if (!catalogData) return;
+    installFromCatalog(catalogData.files.filter((f) => f.status === 'new' && !f.ignored).map((f) => f.path));
+  });
+  els.catalogDialog.addEventListener('close', () => { catalogFor = null; });
+  refreshNewScripts();
+
   els.sourceAdd.addEventListener('click', () => openSourceForm(null));
   els.sourceCancel.addEventListener('click', closeSourceForm);
   els.sourceSave.addEventListener('click', saveSourceForm);
@@ -1722,6 +1861,7 @@ function initUpdates() {
       renderList(); renderScriptsUpdateBar(); renderSources();
       if (current && scripts.has(current)) renderMeta(scripts.get(current));
     }
+    if (changes.ms_source_index) refreshNewScripts();
     if (changes.ms_app_update) {
       updState.app = changes.ms_app_update.newValue || null;
       renderAppUpdate();

@@ -11,6 +11,7 @@
  *   - script-updates — @updateURL/@downloadURL checks + installs
  *   - app-update    — self-update of SayScript (server + extension)
  *   - sources       — tokens for scripts in private GitHub repositories
+ *   - subscriptions — a source's repository as a catalog (browse/install)
  *
  * This file owns the message routers, the dashboard/popup control API, the tab
  * badge listeners, and boot.
@@ -28,6 +29,7 @@ import {
   finishAppUpdateReload,
 } from './app-update.js';
 import { listSources, saveSource, deleteSource, testSource, expiringSources } from './sources.js';
+import { scanSource, sourceCatalog, catalogSummary, installFromSource, setIgnored } from './subscriptions.js';
 
 /* -------------------------- message routers ------------------------------ */
 
@@ -109,6 +111,16 @@ async function handleControl(msg) {
     case 'sources_delete':
       await deleteSource(msg.id);
       return listSources();
+    case 'catalog_scan':
+      return scanSource(msg.id);
+    case 'catalog_get':
+      return sourceCatalog(msg.id);
+    case 'catalog_summary':
+      return catalogSummary();
+    case 'catalog_install':
+      return installFromSource(msg.id, msg.paths || []);
+    case 'catalog_ignore':
+      return setIgnored(msg.id, msg.path, !!msg.ignored);
     case 'sources_test':
       await testSource(msg.id);
       return listSources();
@@ -189,6 +201,17 @@ async function runAutoChecks() {
             : `${r.available.length} scripts can be updated. Open the dashboard → Update all.`);
     }
     notified.scripts = keys;
+
+    // Subscribed repositories: notify about scripts not installed yet.
+    for (const src of await listSources()) await scanSource(src.id).catch(() => {});
+    notified.newScripts = notified.newScripts || [];
+    for (const sum of await catalogSummary()) {
+      const fresh = sum.newPaths.filter((p) => !notified.newScripts.includes(`${sum.id}:${p}`));
+      if (!fresh.length) continue;
+      notify('sayscript-new-' + sum.id, `New scripts in ${sum.name}`,
+        `${fresh.length} script(s) you have not installed yet. Open the dashboard to review.`);
+      notified.newScripts.push(...fresh.map((p) => `${sum.id}:${p}`));
+    }
   }
 
   // Tokens about to expire: one notification per source and expiry date.

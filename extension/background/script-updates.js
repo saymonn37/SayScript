@@ -77,7 +77,14 @@ async function isLocallyModified(s, entry) {
 
 async function checkOne(s, map) {
   const urls = updateUrlsFor(s);
-  if (!urls) { delete map[s.filename]; prefetched.delete(s.filename); return; }
+  if (!urls) {
+    prefetched.delete(s.filename);
+    const prev = map[s.filename];
+    // Keep the link to the repository it was installed from (catalog), nothing else.
+    if (prev && prev.sourcePath) map[s.filename] = { source: prev.source, sourcePath: prev.sourcePath, status: 'none' };
+    else delete map[s.filename];
+    return;
+  }
   const entry = { ...(map[s.filename] || {}), checkedAt: Date.now(), url: urls.install, error: null };
   const match = await sourceForUrl(urls.install);
   entry.source = match ? match.src.id : null;
@@ -105,7 +112,7 @@ async function checkOne(s, map) {
 function summarize(map) {
   const available = Object.keys(map).filter((fn) => map[fn].status === 'available' && state.scripts.has(fn));
   const errors = Object.keys(map).filter((fn) => map[fn].status === 'error' && state.scripts.has(fn));
-  const updatable = Object.keys(map).filter((fn) => state.scripts.has(fn)).length;
+  const updatable = Object.keys(map).filter((fn) => state.scripts.has(fn) && map[fn].status !== 'none').length;
   return { entries: map, available, errors, updatable };
 }
 

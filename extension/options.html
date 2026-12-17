@@ -39,6 +39,11 @@
         <button id="new-btn" class="btn btn--ghost" title="New script">+ New</button>
       </div>
 
+      <div id="new-scripts-bar" class="update-bar update-bar--new" hidden>
+        <span id="new-scripts-text" class="update-text"></span>
+        <button id="new-scripts-review" class="btn btn--primary btn--sm" type="button">Review</button>
+      </div>
+
       <div id="scripts-update-bar" class="update-bar update-bar--wrap" hidden>
         <span id="scripts-update-text" class="update-text"></span>
         <button id="scripts-update-all" class="btn btn--primary btn--sm" type="button">Update all</button>
@@ -252,6 +257,22 @@
       <menu>
         <button id="app-update-cancel" class="btn btn--ghost" type="button">Later</button>
         <button id="app-update-go" class="btn btn--primary" type="button">Update &amp; restart</button>
+      </menu>
+    </div>
+  </dialog>
+
+  <!-- Repository catalog (script source) ---------------------------- -->
+  <dialog id="catalog-dialog" class="catalog-dialog">
+    <div class="dialog-form">
+      <h3 id="catalog-title">Scripts</h3>
+      <p id="catalog-sub" class="hint"></p>
+      <ul id="catalog-list" class="catalog-list"></ul>
+      <p id="catalog-removed" class="hint catalog-removed" hidden></p>
+      <menu>
+        <span id="catalog-summary" class="catalog-summary"></span>
+        <button id="catalog-refresh" class="btn btn--ghost" type="button">Refresh</button>
+        <button id="catalog-install-all" class="btn btn--primary" type="button">Install all new</button>
+        <button id="catalog-close" class="btn btn--ghost" type="button">Close</button>
       </menu>
     </div>
   </dialog>

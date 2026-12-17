@@ -217,6 +217,12 @@ Settings → **Script sources** add the repository (`owner/repo`) with a token:
 - **Test** checks access and shows the token's expiry date. SayScript warns (and
   notifies) 14 days before it expires.
 - With several sources, the update bar offers **Update N from <source>** per source.
+- **Browse scripts** (opens by itself after adding a source) lists every `*.user.js`
+  in the repository with its version and description, and what you have:
+  *Install* / **Install all new**, *Update to vX*, or *Hide* scripts you don't want.
+  New scripts pushed to the repository show up as a **N new scripts** bar plus a
+  notification. Installed scripts that disappeared from the repository are listed
+  so you can disable them.
 - The token is stored only in this browser profile (`chrome.storage.local`). It is
   never written to scripts, backups or the server folder, never exposed to
   userscripts, and the dashboard only ever sees its last 4 characters.

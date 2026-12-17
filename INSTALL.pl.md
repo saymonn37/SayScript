@@ -156,7 +156,10 @@ ikonę odświeżenia przy SayScript.
    Jeśli organizacja wymaga zatwierdzenia tokenu, poczekaj na admina.
 3. W SayScript: **Ustawienia → Script sources → + Add source**. Wpisz nazwę, repozytorium
    (`właściciel/repo`) i wklej token, potem **Save & test**. Powinien pojawić się zielony znaczek ✓.
-4. Odtąd skrypty z tego repozytorium aktualizujesz przyciskiem **⇣** i **Update all**.
+4. Po zapisaniu otworzy się lista skryptów z repozytorium. Kliknij **Install all new**
+   (albo **Install** przy wybranych). Nowe skrypty dodane później do repozytorium pojawią się
+   jako pasek **„N new scripts”** w panelu.
+5. Odtąd skrypty z tego repozytorium aktualizujesz przyciskiem **⇣** i **Update all**.
    Przed wygaśnięciem tokenu SayScript Cię ostrzeże. Wtedy wygeneruj nowy i wklej go przez **Edit**.
 
 Token zostaje tylko w Twojej przeglądarce. Nie trafia do skryptów, kopii zapasowych ani na serwer.

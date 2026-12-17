@@ -179,6 +179,30 @@ export async function fetchScriptText(url) {
   return { text: await res.text(), sourceId: null };
 }
 
+/** Full source record INCLUDING the token — for background modules only. */
+export async function getSourceSecret(id) {
+  return (await loadRaw()).find((s) => s.id === id) || null;
+}
+
+/** Merge fields into a stored source (background bookkeeping, e.g. ignored paths). */
+export async function patchSource(id, patch) {
+  const list = await loadRaw();
+  const s = list.find((x) => x.id === id);
+  if (!s) throw new Error('Source not found');
+  Object.assign(s, patch);
+  await saveRaw(list);
+}
+
+/** GitHub API call on behalf of a source (authenticated when it has a token). */
+export async function sourceApi(src, path, accept = 'application/vnd.github+json') {
+  const headers = src.token ? authHeaders(src.token, accept)
+    : { Accept: accept, 'X-GitHub-Api-Version': '2022-11-28' };
+  const res = await fetch(API + path, { headers, cache: 'no-store', credentials: 'omit' });
+  if (src.token) rememberExpiry(src.id, res).catch(() => {});
+  if (!res.ok) throw new Error(`${src.name}: ${explainStatus(res.status, src.repo)}`);
+  return res;
+}
+
 /** Check that the token can read the repository; stores and returns the result. */
 export async function testSource(id) {
   const src = (await loadRaw()).find((s) => s.id === id);
