@@ -95,6 +95,10 @@ final class ScriptSync implements MessageComponentInterface
                 $this->handleOpenFolder($from, $data);
                 break;
 
+            case 'get_path':
+                $this->handleGetPath($from, $data);
+                break;
+
             case 'fetch_history':
                 $this->handleFetchHistory($from, $data);
                 break;
@@ -218,6 +222,17 @@ final class ScriptSync implements MessageComponentInterface
             $this->send($from, ['type' => 'error', 'message' => 'Could not open a file manager']);
             $this->log("Open folder FAILED (no usable file manager): {$filename}");
         }
+    }
+
+    private function handleGetPath(ConnectionInterface $from, array $data): void
+    {
+        $filename = $this->repo->safeFilename($data['filename'] ?? '');
+        if ($filename === null || !$this->repo->exists($filename)) {
+            $this->send($from, ['type' => 'error', 'message' => 'Invalid filename']);
+            return;
+        }
+        $path = realpath($this->repo->path($filename)) ?: $this->repo->path($filename);
+        $this->send($from, ['type' => 'script_path', 'filename' => $filename, 'path' => $path]);
     }
 
     /** Run a shell command detached (trailing & so the event loop never blocks). */

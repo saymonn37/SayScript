@@ -285,6 +285,12 @@ function onMessage(msg) {
       flashStatus('history cleared', '#58a6ff');
       break;
 
+    case 'script_path':
+      navigator.clipboard.writeText(msg.path).then(
+        () => flashStatus('path copied', '#58a6ff'),
+        () => flashStatus('copy failed', '#f85149'));
+      break;
+
     case 'folder_opened':
       flashStatus('opened in file manager', '#58a6ff');
       break;
@@ -782,14 +788,27 @@ window.addEventListener('keydown', (e) => {
 els.saveBtn.addEventListener('click', save);
 els.deleteBtn.addEventListener('click', del);
 els.closeBtn.addEventListener('click', closeEditor);
-els.openFolderBtn.addEventListener('click', () => {
-  if (current) send({ action: 'open_folder', filename: current });
+const fileOpsBtn = $('file-ops-btn'), fileOpsMenu = $('file-ops-menu');
+function setFileOpsMenu(open) {
+  fileOpsMenu.hidden = !open;
+  fileOpsBtn.setAttribute('aria-expanded', String(open));
+}
+fileOpsBtn.addEventListener('click', (e) => { e.stopPropagation(); setFileOpsMenu(fileOpsMenu.hidden); });
+document.addEventListener('click', () => setFileOpsMenu(false));
+fileOpsMenu.addEventListener('click', (e) => {
+  const op = e.target.closest('[data-op]')?.dataset.op;
+  if (!op) return;
+  setFileOpsMenu(false);
+  if (!current) return;
+  if (op === 'open-folder') send({ action: 'open_folder', filename: current });
+  else if (op === 'copy-path') send({ action: 'get_path', filename: current });
 });
 els.filter.addEventListener('input', renderList);
 
 // Esc closes the editor (but defer to any open drawer/dialog first).
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (!fileOpsMenu.hidden) { setFileOpsMenu(false); return; }
   if (els.confirmDialog.open) return; // the confirm modal handles its own Esc
   if (isSettingsOpen()) { e.preventDefault(); closeSettings(); return; }
   if (els.historyDialog.open || els.importDialog.open) return; // dialogs handle Esc themselves

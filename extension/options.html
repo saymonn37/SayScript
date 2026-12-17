@@ -59,10 +59,17 @@
           <button id="enabled-btn" class="btn btn--toggle is-on" title="Enable / disable injection" hidden>
             <span class="tdot"></span><span class="tlabel">Enabled</span>
           </button>
-          <button id="open-folder-btn" class="btn btn--ghost" title="Open containing folder in Nautilus" hidden>
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-            <span>Open in Folder</span>
-          </button>
+          <div id="open-folder-btn" class="menu-wrap" hidden>
+            <button id="file-ops-btn" class="btn btn--ghost" type="button" aria-haspopup="true" aria-expanded="false" title="File operations">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+              <span>File operations</span>
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div id="file-ops-menu" class="menu" role="menu" hidden>
+              <button type="button" role="menuitem" data-op="open-folder">Open in folder</button>
+              <button type="button" role="menuitem" data-op="copy-path">Copy path to script file</button>
+            </div>
+          </div>
           <button id="history-btn" class="btn btn--ghost" title="View version history" hidden>
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v5h5"></path><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"></path><path d="M12 7v5l3 2"></path></svg>
             <span>History</span>
