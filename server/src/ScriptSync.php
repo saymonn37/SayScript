@@ -200,9 +200,8 @@ final class ScriptSync implements MessageComponentInterface
         $this->log("Deleted: {$filename}");
     }
 
-    /** Open the script's containing folder in Nautilus, with the file pre-selected.
-     *  Runs on the same local machine as the user's desktop (per the project's
-     *  design), so shelling out to the file manager is safe here. */
+    /** Open the script's containing folder in the OS file manager with the file
+     *  pre-selected. Runs on the same machine as the user's desktop. */
     private function handleOpenFolder(ConnectionInterface $from, array $data): void
     {
         $filename = $this->repo->safeFilename($data['filename'] ?? '');
@@ -210,12 +209,110 @@ final class ScriptSync implements MessageComponentInterface
             $this->send($from, ['type' => 'error', 'message' => 'Invalid filename']);
             return;
         }
-        $path = $this->repo->path($filename);
-        // Trailing "&" backgrounds the process so exec() returns immediately
-        // instead of blocking the event loop until Nautilus exits.
-        exec('nautilus --select ' . escapeshellarg($path) . ' > /dev/null 2>&1 &');
-        $this->send($from, ['type' => 'folder_opened', 'filename' => $filename]);
-        $this->log("Opened in Nautilus: {$filename}");
+        $path = realpath($this->repo->path($filename)) ?: $this->repo->path($filename);
+        $ok = $this->revealInFileManager($path);
+        if ($ok) {
+            $this->send($from, ['type' => 'folder_opened', 'filename' => $filename]);
+            $this->log("Revealed in file manager: {$filename}");
+        } else {
+            $this->send($from, ['type' => 'error', 'message' => 'Could not open a file manager']);
+            $this->log("Open folder FAILED (no usable file manager): {$filename}");
+        }
+    }
+
+    /** Run a shell command detached (trailing & so the event loop never blocks). */
+    private function runDetached(string $cmd, array $env = []): void
+    {
+        $prefix = '';
+        foreach ($env as $k => $v) {
+            $prefix .= $k . '=' . escapeshellarg($v) . ' ';
+        }
+        exec('env ' . $prefix . $cmd . ' > /dev/null 2>&1 &');
+    }
+
+    private function commandExists(string $bin): bool
+    {
+        return trim((string)shell_exec('command -v ' . escapeshellarg($bin) . ' 2>/dev/null')) !== '';
+    }
+
+    private function revealInFileManager(string $path): bool
+    {
+        $arg = escapeshellarg($path);
+        $dir = escapeshellarg(dirname($path));
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            pclose(popen('start "" explorer.exe /select,' . '"' . str_replace('/', '\\', $path) . '"', 'r'));
+            return true;
+        }
+        if (PHP_OS_FAMILY === 'Darwin') {
+            exec('open -R ' . $arg . ' > /dev/null 2>&1 &');
+            return true;
+        }
+
+        // Linux: a service started outside the desktop session (systemd --user,
+        // nohup from a terminal, ...) may lack the session env — restore it.
+        $env = [];
+        $uid = function_exists('posix_getuid') ? posix_getuid() : (int)trim((string)shell_exec('id -u'));
+        $runtime = getenv('XDG_RUNTIME_DIR') ?: "/run/user/{$uid}";
+        $env['XDG_RUNTIME_DIR'] = $runtime;
+        if (!getenv('DBUS_SESSION_BUS_ADDRESS') && file_exists("{$runtime}/bus")) {
+            $env['DBUS_SESSION_BUS_ADDRESS'] = "unix:path={$runtime}/bus";
+        }
+        if (!getenv('WAYLAND_DISPLAY') && !getenv('DISPLAY')) {
+            foreach (glob("{$runtime}/wayland-*") ?: [] as $sock) {
+                if (substr($sock, -5) !== '.lock') { $env['WAYLAND_DISPLAY'] = basename($sock); break; }
+            }
+            if (!isset($env['WAYLAND_DISPLAY'])) {
+                $x = glob('/tmp/.X11-unix/X*') ?: [];
+                $env['DISPLAY'] = $x ? ':' . substr(basename($x[0]), 1) : ':0';
+            }
+        }
+
+        // 1) Specific file managers that support selecting a file.
+        $managers = [
+            'nautilus' => "nautilus --select {$arg}",
+            'nemo'     => "nemo {$arg}",
+            'dolphin'  => "dolphin --select {$arg}",
+            'caja'     => "caja --select {$arg}",
+            'thunar'   => "thunar {$dir}",          // no select flag
+            'pcmanfm'  => "pcmanfm {$dir}",
+            'pcmanfm-qt' => "pcmanfm-qt {$dir}",
+            'dde-file-manager' => "dde-file-manager --show-item {$arg}",
+        ];
+        // Prefer the user's default one.
+        $default = trim((string)shell_exec('xdg-mime query default inode/directory 2>/dev/null'));
+        $default = strtolower(preg_replace('/\.desktop$/', '', $default));
+        $order = array_keys($managers);
+        foreach ($order as $i => $bin) {
+            if ($default !== '' && stripos($default, $bin) !== false) {
+                array_splice($order, $i, 1);
+                array_unshift($order, $bin);
+                break;
+            }
+        }
+        foreach ($order as $bin) {
+            if ($this->commandExists($bin)) {
+                $this->runDetached($managers[$bin], $env);
+                return true;
+            }
+        }
+
+        // 2) Generic freedesktop D-Bus call (selects the file in any compliant manager).
+        if ($this->commandExists('gdbus')) {
+            $uri = 'file://' . implode('/', array_map('rawurlencode', explode('/', $path)));
+            $this->runDetached('gdbus call --session --dest org.freedesktop.FileManager1'
+                . ' --object-path /org/freedesktop/FileManager1'
+                . ' --method org.freedesktop.FileManager1.ShowItems'
+                . ' ' . escapeshellarg("['{$uri}']") . " ''", $env);
+            return true;
+        }
+
+        // 3) Last resort: just open the folder.
+        if ($this->commandExists('xdg-open')) {
+            $this->runDetached("xdg-open {$dir}", $env);
+            return true;
+        }
+        return false;
     }
 
     /* ----- history action handlers ----- */
